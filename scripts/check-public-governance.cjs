@@ -10,6 +10,7 @@ const root = path.resolve(__dirname, "..");
 const REQUIRED_FILES = [
   "README.md",
   "LICENSE",
+  "licenses/MIT.txt",
   "CONTRIBUTING.md",
   "SECURITY.md",
   "SUPPORT.md",
@@ -30,6 +31,7 @@ const README_LINKS = [
   "CODE_OF_CONDUCT.md",
   "GOVERNANCE.md",
   "LICENSE",
+  "licenses/MIT.txt",
 ];
 
 function main() {
@@ -41,13 +43,20 @@ function main() {
   }
 
   const packageJson = JSON.parse(read("package.json"));
-  if (packageJson.license !== "MIT") {
-    findings.push("package.json license must be MIT.");
+  const lockRoot = JSON.parse(read("package-lock.json")).packages?.[""];
+  if (packageJson.license !== "Apache-2.0" || lockRoot?.license !== "Apache-2.0") {
+    findings.push("package.json and the lockfile root must use Apache-2.0.");
   }
 
   const license = read("LICENSE");
-  if (!/^MIT License/m.test(license)) {
-    findings.push("LICENSE must contain the MIT License heading.");
+  if (!/^\s*Apache License\s+Version 2\.0, January 2004\s/.test(license)) {
+    findings.push("LICENSE must contain the Apache License 2.0 heading.");
+  }
+  const original = read("licenses/MIT.txt");
+  if (!original.includes("Copyright (c) 2026 6529 Collections") ||
+      !original.includes("Permission is hereby granted, free of charge") ||
+      !original.includes('THE SOFTWARE IS PROVIDED "AS IS"')) {
+    findings.push("Keep the original MIT license and copyright notice in licenses/MIT.txt.");
   }
 
   const readme = read("README.md");

@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "description": "Provider-neutral AI pull request review bot for 6529 repositories.",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "type": "commonjs",
   "repository": {
     "type": "git",

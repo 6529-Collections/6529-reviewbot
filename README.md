@@ -69,7 +69,7 @@ requests.
 
 ## Repository Status
 
-This repository is public and MIT licensed. It is still pre-v1, but the core
+This public project uses the [Apache License 2.0](#license). It is still pre-v1, but the core
 production path is live for selected 6529 repositories: the `6529bot` GitHub
 App receives PR/comment events, applies trusted-actor admission, expands review
 jobs, enforces run-control and budget policy, dispatches the central
@@ -901,9 +901,11 @@ See [SECURITY.md](SECURITY.md) and [Security Model](docs/security-model.md).
 
 See [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md),
 [SUPPORT.md](SUPPORT.md), [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md), and
-[GOVERNANCE.md](GOVERNANCE.md). This project uses the MIT license and expects
-signed-off commits when that is required by the target 6529 repository.
+[GOVERNANCE.md](GOVERNANCE.md). Sign off commits when the target 6529
+repository requires it.
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+This project uses the [Apache License, Version 2.0](LICENSE). The
+[original MIT license and copyright notice](licenses/MIT.txt) still apply to
+material published under MIT.

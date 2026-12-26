@@ -2,8 +2,8 @@
 
 ## Purpose
 
-This repository contains `6529reviewbot`, a public MIT-licensed AI pull request
-review bot for 6529 repositories. It is security-sensitive automation: it reads
+This repository contains `6529reviewbot`, a public AI pull request review bot
+for 6529 repositories under the Apache License 2.0. The bot reads
 untrusted PR content, calls model providers, posts GitHub comments, and writes
 usage telemetry to AWS.
 

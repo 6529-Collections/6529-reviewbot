@@ -29,8 +29,8 @@ linked there.
 `npm run check:manager-memory` keeps durable manager memory core sections,
 latest merged PR state, validation status, release-check wiring, smoke tests,
 and public docs synchronized.
-`npm run check:governance` keeps the public MIT license, community files, issue
-templates, and README governance links present.
+`npm run check:governance` checks the Apache 2.0 license and package metadata,
+the original MIT notice, community files, issue templates and README governance links.
 `npm run check:codeowners` keeps CODEOWNERS default review ownership,
 high-risk path coverage, repository ruleset guidance, and governance docs
 aligned.

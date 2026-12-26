@@ -302,7 +302,7 @@ Build the operator experience:
   public-follow-up boundaries;
 - canonical docs index coverage so public runbooks and reference docs remain
   discoverable as the repo grows;
-- public-governance checks for MIT license metadata, community files, issue
+- public-governance checks for license metadata, community files, issue
   templates, issue-template safety prompts, and README governance links;
 - Dependabot config checks for weekly npm and GitHub Actions update coverage;
 - workflow-permission checks that keep committed workflows and templates on
@@ -769,7 +769,7 @@ Completed in `6529reviewbot`:
 - public env template checker for syntax, duplicate keys, blank secret
   placeholders, and conservative dogfood defaults.
 - canonical docs index checker so every public docs page remains discoverable.
-- public governance checker for MIT/community files and README governance
+- public governance checker for license and community files and README governance
   links.
 - repository ruleset guidance for main branch protection, required PR checks,
   and release tag protection before public dogfood tags.
