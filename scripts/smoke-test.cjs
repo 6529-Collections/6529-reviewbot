@@ -3660,7 +3660,7 @@ assert.equal(
   )[0].rule,
   "reserved_bot_host_shell_command"
 );
-assert.equal(containerImageCheck.checkContainerImage().runtimeCopies, 6);
+assert.equal(containerImageCheck.checkContainerImage().runtimeCopies, 7);
 const containerPublishPlanContractResult =
   containerPublishPlanContractCheck.checkContainerPublishPlanContract();
 assert.equal(containerPublishPlanContractResult.planCases, 6);

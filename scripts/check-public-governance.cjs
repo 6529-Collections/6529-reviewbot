@@ -8,6 +8,8 @@ const path = require("path");
 const root = path.resolve(__dirname, "..");
 
 const REQUIRED_FILES = [
+  "package.json",
+  "package-lock.json",
   "README.md",
   "LICENSE",
   "licenses/MIT.txt",
@@ -42,8 +44,10 @@ function main() {
     }
   }
 
-  const packageJson = JSON.parse(read("package.json"));
-  const lockRoot = JSON.parse(read("package-lock.json")).packages?.[""];
+  if (findings.length) throw new Error(findings.join("\n"));
+
+  const packageJson = readManifest("package.json");
+  const lockRoot = readManifest("package-lock.json").packages?.[""];
   if (packageJson.license !== "Apache-2.0" || lockRoot?.license !== "Apache-2.0") {
     findings.push("package.json and the lockfile root must use Apache-2.0.");
   }
@@ -110,6 +114,14 @@ function main() {
   }
 
   console.log(`public governance ok (${REQUIRED_FILES.length} files checked)`);
+}
+
+function readManifest(file) {
+  try {
+    return JSON.parse(read(file));
+  } catch {
+    throw new Error(`Cannot read valid JSON from ${file}.`);
+  }
 }
 
 function read(file) {
