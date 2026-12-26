@@ -1086,7 +1086,7 @@ merged PRs.
   the same webhook delivery before evaluating later jobs, so same-delivery
   multi-kind or multi-model fanout cannot all pass against one starting ledger
   snapshot.
-- Public MIT/community governance files should be machine-checked, not only
+- Public license and community governance files should be machine-checked, not only
   manually reviewed, so SECURITY, SUPPORT, contribution, governance, issue
   template, and license entry points stay present for community release.
 - GitHub workflow permission posture should be machine-checked alongside

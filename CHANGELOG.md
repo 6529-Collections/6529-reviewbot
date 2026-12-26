@@ -8,6 +8,8 @@ stabilized.
 
 ## Unreleased
 
+- Adopted the [Apache License, Version 2.0](LICENSE) and kept the
+  [original MIT notice](licenses/MIT.txt) for material published under MIT.
 - Set `enabled: false` in this repository's `.github/6529bot.yml`, so only
   `self-review.yml` reviews its pull requests. Since the December 4 image knows
   every kind the file lists, the App had been reviewing them too, so each kind

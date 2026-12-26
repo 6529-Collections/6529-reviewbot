@@ -21,7 +21,8 @@ RUN apt-get update \
   && rm -rf /var/lib/apt/lists/*
 
 COPY --from=dependencies --chown=node:node /app/node_modules ./node_modules
-COPY --chown=node:node package.json package-lock.json ./
+COPY --chown=node:node package.json package-lock.json LICENSE ./
+COPY --chown=node:node licenses/MIT.txt ./licenses/
 COPY --chown=node:node bin ./bin
 COPY --chown=node:node config ./config
 COPY --chown=node:node src ./src

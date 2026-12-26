@@ -1,6 +1,6 @@
 # External Evidence Boundaries
 
-This repository is public, MIT licensed, and useful for community review, but
+This public repository supports community review, but
 it cannot prove every fact required for production or dogfood release. Treat
 the public repo as the source of checked contracts, public-safe runbooks, and
 redacted release artifacts. Treat live credentials, deployment state, and

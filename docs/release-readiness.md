@@ -1,6 +1,6 @@
 # Release Readiness
 
-`6529reviewbot` is public and MIT licensed, but it should be treated as
+`6529reviewbot` is public under the [Apache License 2.0](../LICENSE). Treat it as
 pre-v1 operational infrastructure until the production GitHub App, worker
 environment, and 6529.io surfaces are wired and dogfooded.
 
@@ -329,7 +329,7 @@ Ready for community review:
 - public env template checker for syntax, duplicate keys, blank secret
   placeholders, and conservative dogfood defaults;
 - canonical docs index checker so every public docs page stays discoverable;
-- public governance checker for MIT/community files and README governance
+- public governance checker for license and community files and README governance
   links, including issue-template safety prompts and private security-report
   routing;
 - workflow permission checker for explicit least-privilege GitHub Actions

@@ -2,9 +2,8 @@
 
 Thanks for helping improve `6529reviewbot`.
 
-This project is public and MIT licensed, but it is also security-sensitive
-automation. Contributions should preserve the bot's trust boundaries and cost
-controls.
+Submit contributions under the [Apache License, Version 2.0](LICENSE).
+Preserve the bot's trust boundaries and cost controls.
 
 ## Reporting a bug
 
