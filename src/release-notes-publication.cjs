@@ -102,8 +102,7 @@ const AWS_ACCOUNT_ID_PATTERN = /\b\d{12}\b/;
 const LOCAL_PATH_PATTERN = /\b[A-Za-z]:\\[^\s`]+/;
 
 function validateReleaseNotesPublication(markdown, options = {}) {
-  // Keep previously prepared notes valid under the new repository name.
-  const text = String(markdown || "").replace(/^# 6529reviewbot /m, "# 6529-reviewbot ");
+  const text = String(markdown || "");
   const errors = [];
   const warnings = [];
 
@@ -162,6 +161,8 @@ function formatPublicationReport(report) {
 
 function checkRequiredHeadings(text, errors) {
   for (const heading of REQUIRED_HEADINGS) {
+    // checkTitle validates the release heading under either repository name.
+    if (heading.startsWith("# ")) continue;
     if (!text.includes(heading)) {
       errors.push(`release notes must include '${heading}'.`);
     }
@@ -169,7 +170,7 @@ function checkRequiredHeadings(text, errors) {
 }
 
 function checkTitle(text, errors) {
-  const match = text.match(/^# 6529-reviewbot (v[0-9][0-9A-Za-z._-]*)\s*$/m);
+  const match = text.match(/^# 6529-?reviewbot (v[0-9][0-9A-Za-z._-]*)\s*$/m);
   if (!match) {
     errors.push("release notes title must look like '# 6529-reviewbot v0.1.0'.");
     return;

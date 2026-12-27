@@ -34,7 +34,8 @@ npm run release:notes:check -- -- --file <release-notes.md> --require-no-warning
 The publication guard verifies:
 
 - the expected pre-v1 release note headings are present;
-- the title looks like `# 6529-reviewbot v0.1.0`;
+- the title looks like `# 6529-reviewbot v0.1.0`. The publication and tag
+  checks also accept `# 6529reviewbot v0.1.0` for notes prepared before the rename;
 - the title version is Git ref-safe for the constrained release-version
   format;
 - the status line is filled;

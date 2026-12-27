@@ -179,6 +179,37 @@ no-network preflight checks, stale run-control claims, and failed webhook
 inbox deliveries without exposing runtime secrets or direct database access to
 the browser.
 
+## When the worker repository changes name
+
+GitHub keeps the repository ID. Workflow callers, AWS trust policies and
+the budget ledger use its name. Coordinate the switch before merging a
+workflow that checks out the new name.
+
+1. Record the repository ID, worker revision and existing trust policy.
+   Check for active reviews of the repository itself. Wait for those to
+   finish. Check callers of reusable workflows and the worker dispatch
+   target. Do not rely on redirects for Actions.
+2. Check repository allowlists, denylists and public usage filters. Compare
+   the enabled repository and PR budget policies with daily, weekly and
+   monthly spend. Stop if the destination already has conflicting policies
+   or history.
+3. Temporarily allow both exact repository names in the AWS role's subject
+   condition. Keep all other conditions and permissions. Rename the repository,
+   verify its ID and switch `REVIEWBOT_WORKER_GITHUB_REPO` to the new name.
+4. Before accepting reviews of the renamed repository, move the matching
+   budget scopes and repository keys in usage, job and run records together
+   in one transaction. Preserve costs, timestamps, run keys and original
+   webhook payloads. Compare the limits and spend totals before committing.
+   Roll back the transaction on any mismatch.
+5. Confirm a new dispatch, a successful ledger write and a posted review.
+   Check for failed dispatches during the switch and replay only missed
+   work. Remove the old trust subject after old jobs drain. Keep the old
+   repository name unused.
+
+If the switch fails, restore the previous repository name and worker
+revision while both subjects are trusted. Reverse any committed key changes
+with the same spend checks. Verify a review before removing the extra subject.
+
 ## If Reviews Stop Posting
 
 Check:

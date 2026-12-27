@@ -64,7 +64,7 @@ function checkReleaseTagPlanContract(options = {}) {
   }
 
   return {
-    planCases: 11,
+    planCases: 12,
     docs: targetDocs.length,
   };
 }
@@ -72,7 +72,8 @@ function checkReleaseTagPlanContract(options = {}) {
 function checkReadyPlan(findings) {
   const legacy = collectReleaseTagPlan({
     release: "0.1.0",
-    releaseNotesMarkdown: completeReleaseNotesFixture().replace("# 6529-reviewbot ", "# 6529reviewbot "),
+    releaseNotesMarkdown: "```\n# 6529reviewbot example\n```\n" +
+      completeReleaseNotesFixture().replace("# 6529-reviewbot ", "# 6529reviewbot "),
     requireReleaseNotes: true,
     git: cleanMainGit(),
   });
