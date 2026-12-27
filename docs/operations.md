@@ -209,7 +209,11 @@ workflow that checks out the new name.
    webhook payloads. Compare the limits and spend totals before committing.
    Roll back the transaction on any mismatch.
 5. Use another target repository to confirm a new dispatch, a ledger write
-   and a posted review. Check for jobs that failed to assume the AWS role.
+   and a posted review. Check all target repositories for `dispatch_failed`
+   or `dispatch_error` events in `reviewbot.ai_review_job_events` from
+   the rename until every worker uses the new name. Check for jobs that
+   failed to assume the AWS role. Match failures to later successful runs
+   before retrying any jobs.
    Remove the old trust subject after old jobs drain. Restore the original
    `REVIEWBOT_DISABLED_REPOS` list with any permanent exclusion renamed.
    Resume self-review and replay only missed work. Keep the old name unused.
