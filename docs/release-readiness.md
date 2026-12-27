@@ -1,6 +1,6 @@
 # Release Readiness
 
-`6529reviewbot` is public under the [Apache License 2.0](../LICENSE). Treat it as
+`6529-reviewbot` is public under the [Apache License 2.0](../LICENSE). Treat it as
 pre-v1 operational infrastructure until the production GitHub App, worker
 environment, and 6529.io surfaces are wired and dogfooded.
 

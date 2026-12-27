@@ -127,7 +127,7 @@ function checkPreflightShape(findings) {
 
   const formatted = formatPreflightResult(result);
   for (const snippet of [
-    "6529reviewbot preflight: ok",
+    "6529-reviewbot preflight: ok",
     "profile: server",
     "Checks:",
     "- ok: webhook",
@@ -172,7 +172,7 @@ function checkStrictAndProfileBehavior(findings) {
     profile: "worker",
     env: contractEnv({
       REVIEWBOT_WORKER_ADAPTER: "github_actions",
-      REVIEWBOT_WORKER_GITHUB_REPO: "6529-Collections/6529reviewbot",
+      REVIEWBOT_WORKER_GITHUB_REPO: "6529-Collections/6529-reviewbot",
       REVIEWBOT_WORKER_GITHUB_DISPATCH_MODE: "api",
       REVIEWBOT_GITHUB_APP_ID: "12345",
       REVIEWBOT_GITHUB_APP_PRIVATE_KEY: "configured-for-preflight",
@@ -284,7 +284,7 @@ function contractEnv(overrides = {}) {
     GITHUB_WEBHOOK_SECRET: "weak-secret",
     REVIEWBOT_REVIEW_LANES: "anthropic:claude-opus-4-8",
     REVIEWBOT_WORKER_ADAPTER: "noop",
-    REVIEWBOT_WORKER_GITHUB_REPO: "6529-Collections/6529reviewbot",
+    REVIEWBOT_WORKER_GITHUB_REPO: "6529-Collections/6529-reviewbot",
     REVIEW_USAGE_ENABLED: "false",
     REVIEWBOT_JOB_LEDGER_ENABLED: "false",
     REVIEWBOT_ALERTS_ENABLED: "false",

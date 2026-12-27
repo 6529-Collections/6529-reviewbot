@@ -1,6 +1,6 @@
 # Architecture
 
-`6529reviewbot` has nine layers.
+`6529-reviewbot` has nine layers.
 
 ## 1. GitHub App Identity
 

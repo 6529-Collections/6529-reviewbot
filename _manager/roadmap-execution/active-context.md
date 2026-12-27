@@ -4,14 +4,14 @@ First file to read after compaction: this file.
 
 ## Current Goal
 
-Complete the `6529reviewbot` roadmap to a high standard using autonomous
+Complete the `6529-reviewbot` roadmap to a high standard using autonomous
 workstream management, durable memory, repeated self-review, and incremental
 merged PRs.
 
 ## Current State
 
 - Repository: `D:\repos\6529reviewbot`
-- Remote: `6529-Collections/6529reviewbot`
+- Remote: `6529-Collections/6529-reviewbot`
 - Base branch: `main`
 - Initial foundation PR: merged as PR #1, merge commit `50e4b47`
 - Roadmap/memory PR: merged as PR #4, merge commit `5693061`
@@ -711,7 +711,7 @@ merged PRs.
 - Usage/cost aggregates may be public on 6529.io.
 - Private admin controls should live on 6529.io behind the existing 6529 auth
   system.
-- `6529reviewbot` owns operational bot secrets.
+- `6529-reviewbot` owns operational bot secrets.
 - `6529.io` owns user/session auth secrets.
 - Job lifecycle telemetry is operational audit data and remains separate from
   provider usage/cost rows.
@@ -825,7 +825,7 @@ merged PRs.
 - Production GitHub Actions worker dispatch should prefer the GitHub REST API
   with a short-lived GitHub App installation token scoped to the central bot
   repository. The cleanest permission boundary is a separate dispatch-only
-  GitHub App installed only on `6529-Collections/6529reviewbot` with
+  GitHub App installed only on `6529-Collections/6529-reviewbot` with
   `Actions: write`; reusing the target-repository App requires explicit review
   because `Actions: write` would apply to every installation. Explicit dispatch
   tokens remain a fallback; the `gh` CLI path is only for compatibility, not

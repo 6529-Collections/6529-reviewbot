@@ -302,7 +302,7 @@ Do not add broad permissions as a convenience shortcut. The App should request
 only what the server and workers actually use.
 
 Central workflow dispatch is the main exception to keep separate. Prefer a
-dispatch-only App installed only on `6529-Collections/6529reviewbot` with
+dispatch-only App installed only on `6529-Collections/6529-reviewbot` with
 `Actions: write`; adding that permission to the target-repository App requires
 an explicit security review because it affects every installed repository.
 

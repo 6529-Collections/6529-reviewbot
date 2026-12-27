@@ -1,6 +1,6 @@
 {
   "name": "6529bot",
-  "url": "https://github.com/6529-Collections/6529reviewbot",
+  "url": "https://github.com/6529-Collections/6529-reviewbot",
   "hook_attributes": {
     "url": "https://<bot-host>/webhooks/github",
     "active": true

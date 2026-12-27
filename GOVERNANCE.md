@@ -1,6 +1,6 @@
 # Governance
 
-`6529reviewbot` is maintained by 6529 Collections.
+`6529-reviewbot` is maintained by 6529 Collections.
 
 ## Maintainer Responsibilities
 

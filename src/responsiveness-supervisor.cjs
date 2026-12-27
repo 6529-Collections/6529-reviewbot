@@ -280,7 +280,7 @@ function createOutputCapture({ logPath = "", tailLines = DEFAULT_LOG_TAIL_LINES,
       if (bytesWritten >= maxBytes) {
         if (!truncated) {
           truncated = true;
-          fs.writeSync(fd, "\n[6529reviewbot] dev server log truncated\n");
+          fs.writeSync(fd, "\n[6529-reviewbot] dev server log truncated\n");
         }
         return;
       }

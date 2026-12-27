@@ -11,7 +11,7 @@ without confusing that milestone with a finished hosted service.
 
 The release should communicate three things clearly:
 
-- `6529reviewbot` is a central GitHub App and worker framework;
+- `6529-reviewbot` is a central GitHub App and worker framework;
 - target repositories do not own provider keys, AWS credentials, or bot code;
 - public repositories require trusted-actor admission, budget gates, and
   run-control claims before model calls.

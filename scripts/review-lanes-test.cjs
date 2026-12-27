@@ -202,12 +202,12 @@ test("the defaults outside the App move with the catalog", () => {
     EVENT_ACTION: "opened",
     PR_NUMBER: "4",
     INITIAL_KINDS_JSON: '["general"]',
-    GITHUB_REPOSITORY: "6529-Collections/6529reviewbot",
+    GITHUB_REPOSITORY: "6529-Collections/6529-reviewbot",
     SELF_INSTALLATION_ID: "1",
     PR_HEAD_SHA: HEAD,
     PR_BASE_SHA: HEAD,
     PR_HEAD_REF: "feature",
-    PR_HEAD_REPO: "6529-Collections/6529reviewbot",
+    PR_HEAD_REPO: "6529-Collections/6529-reviewbot",
   };
   assert.deepEqual(lanesOf(planSelfReview(selfReviewEnv).jobs), ["general anthropic:claude-opus-5-5"], "self review uses the catalog default");
   assert.deepEqual(

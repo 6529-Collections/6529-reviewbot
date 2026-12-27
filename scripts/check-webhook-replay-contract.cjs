@@ -123,7 +123,7 @@ async function checkNoRawPayloadEcho(findings) {
       JSON.stringify({
         zen: "raw webhook secret sentinel",
         hook: { id: 1 },
-        repository: { full_name: "6529-Collections/6529reviewbot", private: false },
+        repository: { full_name: "6529-Collections/6529-reviewbot", private: false },
         sender: { login: "maintainer" },
       }),
     eventName: "ping",

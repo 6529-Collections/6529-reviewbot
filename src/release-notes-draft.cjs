@@ -106,7 +106,7 @@ function summarizeCandidateBundle(candidate) {
 
 function formatReleaseNotesMarkdown(draft) {
   const lines = [
-    `# 6529reviewbot ${publicText(draft.release)}`,
+    `# 6529-reviewbot ${publicText(draft.release)}`,
     "",
     `Status: ${publicText(draft.status)}`,
     "",

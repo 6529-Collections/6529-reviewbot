@@ -1,8 +1,8 @@
-# 6529reviewbot Roadmap Execution
+# 6529-reviewbot Roadmap Execution
 
 ## Charter
 
-Own the `6529reviewbot` roadmap from public foundation to a polished,
+Own the `6529-reviewbot` roadmap from public foundation to a polished,
 community-ready system. Work autonomously in focused, mergeable increments with
 evidence-backed validation and repeated self-review.
 

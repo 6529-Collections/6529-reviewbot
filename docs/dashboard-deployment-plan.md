@@ -2,7 +2,7 @@
 
 The dashboard deployment plan is the dry-run operator handoff for wiring the
 merged 6529.io public usage and private admin dashboard routes to a production
-`6529reviewbot` deployment.
+`6529-reviewbot` deployment.
 
 It ties together:
 

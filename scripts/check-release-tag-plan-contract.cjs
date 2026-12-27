@@ -70,6 +70,15 @@ function checkReleaseTagPlanContract(options = {}) {
 }
 
 function checkReadyPlan(findings) {
+  const legacy = collectReleaseTagPlan({
+    release: "0.1.0",
+    releaseNotesMarkdown: completeReleaseNotesFixture().replace("# 6529-reviewbot ", "# 6529reviewbot "),
+    requireReleaseNotes: true,
+    git: cleanMainGit(),
+  });
+  if (!legacy.ready) {
+    findings.push("complete release notes prepared before the repository rename must still work.");
+  }
   const plan = collectReleaseTagPlan({
     release: "0.1.0",
     releaseNotesMarkdown: completeReleaseNotesFixture(),
@@ -122,8 +131,8 @@ function checkGitRefSafeTagName(findings) {
   const plan = collectReleaseTagPlan({
     release: "v0..1",
     releaseNotesMarkdown: completeReleaseNotesFixture().replace(
-      "# 6529reviewbot v0.1.0",
-      "# 6529reviewbot v0..1"
+      "# 6529-reviewbot v0.1.0",
+      "# 6529-reviewbot v0..1"
     ),
     requireReleaseNotes: true,
     git: cleanMainGit(),

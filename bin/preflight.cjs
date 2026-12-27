@@ -69,7 +69,7 @@ function enumValue(value, allowed, name) {
 function printUsage() {
   console.log(`Usage: node bin/preflight.cjs [options]
 
-Validate 6529reviewbot runtime configuration without calling GitHub, AWS,
+Validate 6529-reviewbot runtime configuration without calling GitHub, AWS,
 model providers, or alert endpoints.
 
 Options:

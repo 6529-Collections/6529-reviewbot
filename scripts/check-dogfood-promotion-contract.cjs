@@ -488,7 +488,7 @@ function contractEnv(overrides = {}) {
     GITHUB_WEBHOOK_SECRET: "weak-secret",
     REVIEWBOT_REVIEW_LANES: "anthropic:claude-opus-5-5",
     REVIEWBOT_WORKER_ADAPTER: "noop",
-    REVIEWBOT_WORKER_GITHUB_REPO: "6529-Collections/6529reviewbot",
+    REVIEWBOT_WORKER_GITHUB_REPO: "6529-Collections/6529-reviewbot",
     REVIEW_USAGE_ENABLED: "false",
     REVIEWBOT_JOB_LEDGER_ENABLED: "false",
     REVIEWBOT_ALERTS_ENABLED: "false",

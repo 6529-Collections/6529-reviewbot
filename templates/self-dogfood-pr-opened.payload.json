@@ -2,7 +2,7 @@
   "action": "opened",
   "repository": {
     "id": 6529001,
-    "full_name": "6529-Collections/6529reviewbot",
+    "full_name": "6529-Collections/6529-reviewbot",
     "private": false,
     "default_branch": "main"
   },
@@ -20,13 +20,13 @@
     "head": {
       "sha": "1111111111111111111111111111111111111111",
       "repo": {
-        "full_name": "6529-Collections/6529reviewbot"
+        "full_name": "6529-Collections/6529-reviewbot"
       }
     },
     "base": {
       "sha": "2222222222222222222222222222222222222222",
       "repo": {
-        "full_name": "6529-Collections/6529reviewbot"
+        "full_name": "6529-Collections/6529-reviewbot"
       }
     },
     "draft": false

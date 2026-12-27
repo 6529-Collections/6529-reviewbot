@@ -170,7 +170,7 @@ function checkSanitizedBundle(findings) {
       findings.push(`support bundle output must not include unsafe value '${unsafe}'.`);
     }
   }
-  if (!markdown.includes("# 6529reviewbot Support Bundle")) {
+  if (!markdown.includes("# 6529-reviewbot Support Bundle")) {
     findings.push("support bundle markdown must keep its heading.");
   }
   if (!markdown.includes("This bundle is sanitized. It reports secret presence, not secret values.")) {

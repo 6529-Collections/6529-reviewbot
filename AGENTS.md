@@ -2,7 +2,7 @@
 
 ## Purpose
 
-This repository contains `6529reviewbot`, a public AI pull request review bot
+This repository contains `6529-reviewbot`, a public AI pull request review bot
 for 6529 repositories under the Apache License 2.0. The bot reads
 untrusted PR content, calls model providers, posts GitHub comments, and writes
 usage telemetry to AWS.
@@ -98,7 +98,7 @@ the PR checkout. Verify it runs the [pinned Python file][merge-helper].
 Compare the file's SHA-256 with the value below. Stop on a mismatch.
 The helper needs Git, Python 3.10 or later and an authenticated GitHub CLI.
 
-Run `seize-merge NUMBER -R 6529-Collections/6529reviewbot` to check the actor, rules and head.
+Run `seize-merge NUMBER -R 6529-Collections/6529-reviewbot` to check the actor, rules and head.
 For an authorized merge, use the same command with
 `--merge REVIEWED_HEAD_SHA` and the full commit ID you reviewed. If the
 wrapper is missing, run the verified file with `python -I` and the same

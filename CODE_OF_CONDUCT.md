@@ -1,6 +1,6 @@
 # Code Of Conduct
 
-6529reviewbot follows the 6529 expectation of serious, good-faith,
+6529-reviewbot follows the 6529 expectation of serious, good-faith,
 high-signal collaboration.
 
 ## Expected Behavior

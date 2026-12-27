@@ -113,7 +113,7 @@ Budget snapshots are keyed by scope:
 ```json
 {
   "totals": {
-    "repo:6529-Collections/6529reviewbot": {
+    "repo:6529-Collections/6529-reviewbot": {
       "dailyUsd": 10.5,
       "weeklyUsd": 20.75,
       "monthlyUsd": 42

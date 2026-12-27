@@ -140,7 +140,7 @@ async function runLanguageReview(options = {}) {
         `This repository has no \`language\` key in ${
           configResult.status === "loaded" ? inlineCode(configPath) : "a repository config"
         } at the base commit, so the bot does not know which 6529 Writer release or voices to grade with.`,
-        "See `docs/language-review.md` in 6529-Collections/6529reviewbot for the keys.",
+        "See `docs/language-review.md` in 6529-Collections/6529-reviewbot for the keys.",
       ],
     });
   }

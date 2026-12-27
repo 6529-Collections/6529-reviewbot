@@ -2,7 +2,7 @@
 
 The release operations map is the quick index for the public checks, private
 operator evidence overlays, and release-candidate commands used by
-`6529reviewbot`.
+`6529-reviewbot`.
 
 Use it when deciding what to run next:
 

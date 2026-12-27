@@ -2,7 +2,7 @@
   "action": "created",
   "repository": {
     "id": 6529001,
-    "full_name": "6529-Collections/6529reviewbot",
+    "full_name": "6529-Collections/6529-reviewbot",
     "private": false,
     "default_branch": "main"
   },
@@ -15,7 +15,7 @@
   "issue": {
     "number": 146,
     "pull_request": {
-      "url": "https://api.github.com/repos/6529-Collections/6529reviewbot/pulls/146"
+      "url": "https://api.github.com/repos/6529-Collections/6529-reviewbot/pulls/146"
     },
     "user": {
       "login": "trusted-maintainer"

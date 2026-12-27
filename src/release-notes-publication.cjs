@@ -4,7 +4,7 @@ const { redactSensitiveText } = require("./diagnostics.cjs");
 const { releaseTagNameError } = require("./release-version.cjs");
 
 const REQUIRED_HEADINGS = [
-  "# 6529reviewbot ",
+  "# 6529-reviewbot ",
   "## Who Should Use This",
   "## Highlights",
   "## Tested Configuration",
@@ -102,7 +102,8 @@ const AWS_ACCOUNT_ID_PATTERN = /\b\d{12}\b/;
 const LOCAL_PATH_PATTERN = /\b[A-Za-z]:\\[^\s`]+/;
 
 function validateReleaseNotesPublication(markdown, options = {}) {
-  const text = String(markdown || "");
+  // Keep previously prepared notes valid under the new repository name.
+  const text = String(markdown || "").replace(/^# 6529reviewbot /m, "# 6529-reviewbot ");
   const errors = [];
   const warnings = [];
 
@@ -168,9 +169,9 @@ function checkRequiredHeadings(text, errors) {
 }
 
 function checkTitle(text, errors) {
-  const match = text.match(/^# 6529reviewbot (v[0-9][0-9A-Za-z._-]*)\s*$/m);
+  const match = text.match(/^# 6529-reviewbot (v[0-9][0-9A-Za-z._-]*)\s*$/m);
   if (!match) {
-    errors.push("release notes title must look like '# 6529reviewbot v0.1.0'.");
+    errors.push("release notes title must look like '# 6529-reviewbot v0.1.0'.");
     return;
   }
   const tagNameError = releaseTagNameError(match[1]);

@@ -78,7 +78,7 @@ function checkStartingPolicy(text, findings) {
     "low throughput, explicit human triggers, and fast rollback",
     "Scale only after comments, usage rows, run-control claims, and alerts are healthy",
     "REVIEWBOT_WORKER_ADAPTER=github_actions",
-    "REVIEWBOT_WORKER_GITHUB_REPO=6529-Collections/6529reviewbot",
+    "REVIEWBOT_WORKER_GITHUB_REPO=6529-Collections/6529-reviewbot",
     "REVIEWBOT_WORKER_GITHUB_WORKFLOW=review-job.yml",
     "REVIEWBOT_WORKER_GITHUB_REF=main",
     "REVIEWBOT_MAX_JOBS_PER_DELIVERY=4",
@@ -93,7 +93,7 @@ function checkStartingPolicy(text, findings) {
     "REVIEWBOT_WORKER_TIMEOUT_MINUTES=20",
     "Target repository config should start command-only.",
     "Before switching out of `noop`, record the dispatch credential posture",
-    "dispatch-only GitHub App installed only on `6529-Collections/6529reviewbot`",
+    "dispatch-only GitHub App installed only on `6529-Collections/6529-reviewbot`",
     "record that fallback and accepted permission boundary",
   ]) {
     requireSnippet(text, snippet, "worker starting policy", findings);

@@ -92,7 +92,7 @@ summary fields plus:
 
 Admin endpoints fail closed unless the server is given an admin authorizer.
 Production should use the existing `6529.io` auth system and pass only a
-verified admin decision to `6529reviewbot`. This repository should not create a
+verified admin decision to `6529-reviewbot`. This repository should not create a
 separate human-login system.
 
 `src/admin-auth.cjs` provides a service-to-service bridge for this contract.
@@ -178,7 +178,7 @@ Example response:
 ```json
 {
   "scopeType": "repo",
-  "scopeValue": "6529-Collections/6529reviewbot",
+  "scopeValue": "6529-Collections/6529-reviewbot",
   "dailyBudgetUsd": 25,
   "weeklyBudgetUsd": null,
   "monthlyBudgetUsd": 500,
@@ -201,7 +201,7 @@ with current daily, weekly, and monthly spend/utilization:
   "policies": [
     {
       "scopeType": "repo",
-      "scopeValue": "6529-Collections/6529reviewbot",
+      "scopeValue": "6529-Collections/6529-reviewbot",
       "dailyBudgetUsd": 25,
       "weeklyBudgetUsd": null,
       "monthlyBudgetUsd": 500,
@@ -609,7 +609,7 @@ REVIEW_USAGE_DB_SCHEMA
 Public repo-name disclosure is allowlist based:
 
 ```text
-REVIEWBOT_USAGE_API_PUBLIC_REPOS=6529-Collections/6529reviewbot
+REVIEWBOT_USAGE_API_PUBLIC_REPOS=6529-Collections/6529-reviewbot
 REVIEWBOT_USAGE_API_PUBLIC_ORGS=6529-Collections
 ```
 

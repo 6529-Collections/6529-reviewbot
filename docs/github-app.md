@@ -1,6 +1,6 @@
 # GitHub App
 
-`6529reviewbot` is designed to run as a central GitHub App named `6529bot`.
+`6529-reviewbot` is designed to run as a central GitHub App named `6529bot`.
 The current app skeleton provides the webhook verification and event routing
 surface that policy, budget, run-control, queue, and worker layers build on.
 

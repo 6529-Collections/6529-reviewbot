@@ -349,7 +349,7 @@ const responsivenessSettings = responsivenessReview.readSettings(
     PR_NUMBER: "7",
     REVIEWBOT_REQUESTOR: "maintainer",
     REVIEWBOT_RESPONSIVENESS_ARTIFACT_URL:
-      "https://github.com/6529-Collections/6529reviewbot/actions/runs/123/artifacts/456",
+      "https://github.com/6529-Collections/6529-reviewbot/actions/runs/123/artifacts/456",
     REVIEWBOT_RESPONSIVENESS_ESTIMATED_COST_USD: "0.37",
     REVIEW_USAGE_ENABLED: "false",
   }
@@ -360,16 +360,16 @@ assert.equal(responsivenessSettings.lane, "github:actions-ubuntu-latest");
 assert.equal(responsivenessSettings.estimatedCostUsd, 0.37);
 assert.equal(
   responsivenessSettings.artifactUrl,
-  "https://github.com/6529-Collections/6529reviewbot/actions/runs/123/artifacts/456"
+  "https://github.com/6529-Collections/6529-reviewbot/actions/runs/123/artifacts/456"
 );
 const responsivenessBody = responsivenessReview.buildVisibleBody(
   {
     workflowRunId: "123",
     workflowJob: "responsiveness-review",
     workflowRunUrl:
-      "https://github.com/6529-Collections/6529reviewbot/actions/runs/123",
+      "https://github.com/6529-Collections/6529-reviewbot/actions/runs/123",
     artifactUrl:
-      "https://github.com/6529-Collections/6529reviewbot/actions/runs/123/artifacts/456",
+      "https://github.com/6529-Collections/6529-reviewbot/actions/runs/123/artifacts/456",
   },
   {
     verdict: "Responsive checks passed",
@@ -393,12 +393,12 @@ const responsivenessBody = responsivenessReview.buildVisibleBody(
 );
 assert(
   responsivenessBody.includes(
-    "- Screenshots: [responsiveness artifact](https://github.com/6529-Collections/6529reviewbot/actions/runs/123/artifacts/456)"
+    "- Screenshots: [responsiveness artifact](https://github.com/6529-Collections/6529-reviewbot/actions/runs/123/artifacts/456)"
   )
 );
 assert(
   responsivenessBody.includes(
-    "screenshot [`screenshots/web-desktop--root.png`](https://github.com/6529-Collections/6529reviewbot/actions/runs/123/artifacts/456)"
+    "screenshot [`screenshots/web-desktop--root.png`](https://github.com/6529-Collections/6529-reviewbot/actions/runs/123/artifacts/456)"
   )
 );
 const responsivenessUploadManifest = {
@@ -420,9 +420,9 @@ const responsivenessBodyWithViewer = responsivenessReview.buildVisibleBody(
     workflowRunId: "123",
     workflowJob: "responsiveness-review",
     workflowRunUrl:
-      "https://github.com/6529-Collections/6529reviewbot/actions/runs/123",
+      "https://github.com/6529-Collections/6529-reviewbot/actions/runs/123",
     artifactUrl:
-      "https://github.com/6529-Collections/6529reviewbot/actions/runs/123/artifacts/456",
+      "https://github.com/6529-Collections/6529-reviewbot/actions/runs/123/artifacts/456",
   },
   {
     verdict: "Responsive checks passed",
@@ -1382,7 +1382,7 @@ assert.throws(
     runControlScopesCheck.checkRunControlScopes({
       quiet: true,
       docTexts: {
-        "README.md": "# 6529reviewbot\n",
+        "README.md": "# 6529-reviewbot\n",
         ".env.example": "REVIEWBOT_RUN_CONTROL_GLOBAL_MAX_CONCURRENT=\n",
         "docs/run-control.md": "# Run Control\n",
         "docs/configuration.md": "# Configuration\n",
@@ -1400,7 +1400,7 @@ assert.throws(
     alertDimensionsCheck.checkAlertDimensions({
       quiet: true,
       docTexts: {
-        "README.md": "# 6529reviewbot\n",
+        "README.md": "# 6529-reviewbot\n",
         ".env.example": "REVIEWBOT_ALERTS_SPIKE_DIMENSIONS=global,repo\n",
         "docs/alerting.md": "# Alerting\n",
         "docs/configuration.md": "# Configuration\n",
@@ -1418,7 +1418,7 @@ assert.throws(
     alertNotifierModesCheck.checkAlertNotifierModes({
       quiet: true,
       docTexts: {
-        "README.md": "# 6529reviewbot\n",
+        "README.md": "# 6529-reviewbot\n",
         "docs/alerting.md": "# Alerting\n`none`\n",
         "docs/configuration.md": "# Configuration\n",
       },
@@ -1677,7 +1677,7 @@ assert.throws(
     reviewContextBoundaryCheck.checkReviewContextBoundary({
       quiet: true,
       docTexts: {
-        "README.md": "# 6529reviewbot\n",
+        "README.md": "# 6529-reviewbot\n",
         "docs/architecture.md": "# Architecture\n",
         "docs/configuration.md": "# Configuration\n",
         "docs/security-model.md": "# Security Model\n",
@@ -1806,7 +1806,7 @@ assert.throws(
     preflightContractCheck.checkPreflightContract({
       quiet: true,
       docTexts: {
-        "README.md": "# 6529reviewbot\nnpm run preflight\n",
+        "README.md": "# 6529-reviewbot\nnpm run preflight\n",
         "docs/configuration.md": "# Configuration\n",
         "docs/deployment.md": "# Deployment\n",
         "docs/release.md": "# Release\n",
@@ -1861,7 +1861,7 @@ assert.throws(
     ledgerPrivacyCheck.checkLedgerPrivacyContract({
       quiet: true,
       docTexts: {
-        "README.md": "# 6529reviewbot\n",
+        "README.md": "# 6529-reviewbot\n",
         "docs/architecture.md": "# Architecture\n",
         "docs/aws-usage-ledger.md": "# AWS Usage Ledger\n",
         "docs/job-ledger.md": "# Job Ledger\n",
@@ -1878,7 +1878,7 @@ assert.throws(
     providerAdapterCheck.checkProviderAdapters({
       quiet: true,
       docTexts: {
-        "README.md": "# 6529reviewbot\n",
+        "README.md": "# 6529-reviewbot\n",
         "docs/configuration.md": "# Configuration\n",
         "docs/provider-setup.md": "# Provider Setup\n",
         "docs/model-catalog.md": "# Model Catalog\n",
@@ -2976,7 +2976,7 @@ try {
     }).trim();
   gitLocal(["init"]);
   gitLocal(["config", "user.email", "reviewbot@example.test"]);
-  gitLocal(["config", "user.name", "6529reviewbot smoke"]);
+  gitLocal(["config", "user.name", "6529-reviewbot smoke"]);
   fs.mkdirSync(path.join(localDiffWorkspace, "src"));
   fs.writeFileSync(path.join(localDiffWorkspace, "src", "example.txt"), "first\n", "utf8");
   gitLocal(["add", "."]);
@@ -3303,7 +3303,7 @@ assert(
       env: {
         ...preflightEnv,
         REVIEWBOT_WORKER_ADAPTER: "github_actions",
-        REVIEWBOT_WORKER_GITHUB_REPO: "6529-Collections/6529reviewbot",
+        REVIEWBOT_WORKER_GITHUB_REPO: "6529-Collections/6529-reviewbot",
       },
     })
     .warnings.some((warning) => warning.message.includes("fall back to the gh CLI"))
@@ -3314,7 +3314,7 @@ assert(
       env: {
         ...preflightEnv,
         REVIEWBOT_WORKER_ADAPTER: "github_actions",
-        REVIEWBOT_WORKER_GITHUB_REPO: "6529-Collections/6529reviewbot",
+        REVIEWBOT_WORKER_GITHUB_REPO: "6529-Collections/6529-reviewbot",
         REVIEWBOT_WORKER_GITHUB_DISPATCH_MODE: "api",
       },
     })
@@ -3339,7 +3339,7 @@ const appDispatchPreflight = preflight.runPreflight({
     REVIEWBOT_GITHUB_APP_ID: "12345",
     REVIEWBOT_GITHUB_APP_PRIVATE_KEY: "configured",
     REVIEWBOT_WORKER_ADAPTER: "github_actions",
-    REVIEWBOT_WORKER_GITHUB_REPO: "6529-Collections/6529reviewbot",
+    REVIEWBOT_WORKER_GITHUB_REPO: "6529-Collections/6529-reviewbot",
     REVIEWBOT_WORKER_GITHUB_DISPATCH_MODE: "api",
     REVIEWBOT_WORKER_GITHUB_INSTALLATION_ID: "777",
   },
@@ -3370,7 +3370,7 @@ const appDispatchWorkerProfilePreflight = preflight.runPreflight({
     REVIEWBOT_GITHUB_APP_ID: "12345",
     REVIEWBOT_GITHUB_APP_PRIVATE_KEY: "configured",
     REVIEWBOT_WORKER_ADAPTER: "github_actions",
-    REVIEWBOT_WORKER_GITHUB_REPO: "6529-Collections/6529reviewbot",
+    REVIEWBOT_WORKER_GITHUB_REPO: "6529-Collections/6529-reviewbot",
     REVIEWBOT_WORKER_GITHUB_DISPATCH_MODE: "api",
     REVIEWBOT_WORKER_GITHUB_INSTALLATION_ID: "777",
   },
@@ -3395,7 +3395,7 @@ const splitDispatchAppPreflight = preflight.runPreflight({
     REVIEWBOT_WORKER_GITHUB_APP_ID: "12345",
     REVIEWBOT_WORKER_GITHUB_APP_PRIVATE_KEY: "configured",
     REVIEWBOT_WORKER_ADAPTER: "github_actions",
-    REVIEWBOT_WORKER_GITHUB_REPO: "6529-Collections/6529reviewbot",
+    REVIEWBOT_WORKER_GITHUB_REPO: "6529-Collections/6529-reviewbot",
     REVIEWBOT_WORKER_GITHUB_DISPATCH_MODE: "api",
     REVIEWBOT_WORKER_GITHUB_INSTALLATION_ID: "777",
   },
@@ -3424,7 +3424,7 @@ assert(
         REVIEWBOT_GITHUB_APP_PRIVATE_KEY: "main-key",
         REVIEWBOT_WORKER_GITHUB_APP_ID: "dispatch-app",
         REVIEWBOT_WORKER_ADAPTER: "github_actions",
-        REVIEWBOT_WORKER_GITHUB_REPO: "6529-Collections/6529reviewbot",
+        REVIEWBOT_WORKER_GITHUB_REPO: "6529-Collections/6529-reviewbot",
         REVIEWBOT_WORKER_GITHUB_DISPATCH_MODE: "api",
         REVIEWBOT_WORKER_GITHUB_INSTALLATION_ID: "777",
       },
@@ -3546,7 +3546,7 @@ assert.equal(supportBundleWithGitStatusJson.includes("abcdefghijklmnopqrstuvwxyz
 assert.equal(supportBundleWithGitStatusMarkdown.includes("abcdefghijklmnopqrstuvwxyz"), false);
 const handBuiltSupportBundleMarkdown = supportBundle.formatSupportBundleMarkdown({
   generatedAt: "2026-06-12T00:00:00.000Z",
-  package: { name: "@6529/6529reviewbot", version: "0.1.0" },
+  package: { name: "@6529/6529-reviewbot", version: "0.1.0" },
   runtime: { node: "v24.0.0", platform: "linux", arch: "x64", osRelease: "test" },
   git: {
     branch: "feature/sk-proj-abcdefghijklmnopqrstuvwxyz123456",
@@ -5067,7 +5067,7 @@ assert.throws(
 const selfReviewPlanEnv = {
   INITIAL_KINDS_JSON: '["general","security","glm-swarm"]',
   SYNCHRONIZE_KINDS_JSON: '["followup"]',
-  GITHUB_REPOSITORY: "6529-Collections/6529reviewbot",
+  GITHUB_REPOSITORY: "6529-Collections/6529-reviewbot",
   GITHUB_RUN_ID: "424242",
   GITHUB_ACTOR: "punk6529",
   SELF_INSTALLATION_ID: "140321060",
@@ -5075,7 +5075,7 @@ const selfReviewPlanEnv = {
   PR_HEAD_SHA: "self-review-head",
   PR_BASE_SHA: "self-review-base",
   PR_HEAD_REF: "self-review-branch",
-  PR_HEAD_REPO: "6529-Collections/6529reviewbot",
+  PR_HEAD_REPO: "6529-Collections/6529-reviewbot",
 };
 const selfReviewInitialPlan = selfReviewPlanCli.planSelfReview({
   ...selfReviewPlanEnv,
@@ -5095,8 +5095,8 @@ assert.deepEqual(
 );
 for (const job of selfReviewInitialPlan.jobs) {
   assert.equal(job.installationId, "140321060");
-  assert.equal(job.repository.fullName, "6529-Collections/6529reviewbot");
-  assert.equal(job.headRepoFullName, "6529-Collections/6529reviewbot");
+  assert.equal(job.repository.fullName, "6529-Collections/6529-reviewbot");
+  assert.equal(job.headRepoFullName, "6529-Collections/6529-reviewbot");
   assert.equal(job.prNumber, "415");
   assert.equal(job.headSha, "self-review-head");
   assert.equal(job.baseSha, "self-review-base");
@@ -5127,7 +5127,7 @@ const selfReviewCommentPlan = selfReviewPlanCli.planSelfReview(
       headSha: "resolved-head",
       baseSha: "resolved-base",
       headRefName: "resolved-branch",
-      headRepoFullName: "6529-Collections/6529reviewbot",
+      headRepoFullName: "6529-Collections/6529-reviewbot",
     }),
   }
 );
@@ -5136,7 +5136,7 @@ assert.equal(selfReviewCommentPlan.trigger, "comment");
 assert.equal(selfReviewCommentPlan.headSha, "resolved-head");
 assert.equal(selfReviewCommentPlan.jobs[0].baseSha, "resolved-base");
 assert.equal(selfReviewCommentPlan.jobs[0].headRefName, "resolved-branch");
-assert.equal(selfReviewCommentPlan.jobs[0].headRepoFullName, "6529-Collections/6529reviewbot");
+assert.equal(selfReviewCommentPlan.jobs[0].headRepoFullName, "6529-Collections/6529-reviewbot");
 const selfReviewPartialPlan = selfReviewPlanCli.planSelfReview(
   {
     ...selfReviewPlanEnv,
@@ -5152,7 +5152,7 @@ const selfReviewPartialPlan = selfReviewPlanCli.planSelfReview(
       headSha: "resolved-head",
       baseSha: "resolved-base",
       headRefName: "resolved-branch",
-      headRepoFullName: "6529-Collections/6529reviewbot",
+      headRepoFullName: "6529-Collections/6529-reviewbot",
     }),
   }
 );
@@ -5176,11 +5176,11 @@ assert.throws(
           headSha: "fork-head",
           baseSha: "fork-base",
           headRefName: "fork-branch",
-          headRepoFullName: "attacker/6529reviewbot",
+          headRepoFullName: "attacker/6529-reviewbot",
         }),
       }
     ),
-  /Self review only supports branches in 6529-Collections\/6529reviewbot/
+  /Self review only supports branches in 6529-Collections\/6529-reviewbot/
 );
 assert.throws(
   () =>
@@ -5200,7 +5200,7 @@ assert.throws(
           headSha: "resolved-head",
           baseSha: "",
           headRefName: "resolved-branch",
-          headRepoFullName: "6529-Collections/6529reviewbot",
+          headRepoFullName: "6529-Collections/6529-reviewbot",
         }),
       }
     ),
@@ -5647,7 +5647,7 @@ const forkReviewJob = { ...reviewJobs[0], headRepoFullName: "external/fork" };
 const dispatchResult = workerAdapter.dispatchReviewJobToGitHubActions(forkReviewJob, {
   policy: {
     mode: "github_actions",
-    githubRepo: "6529-Collections/6529reviewbot",
+    githubRepo: "6529-Collections/6529-reviewbot",
     githubWorkflow: "review-job.yml",
     githubRef: "main",
     ghBin: "gh",
@@ -5682,7 +5682,7 @@ let apiDispatchAttempts = 0;
 const apiDispatchResultPromise = workerAdapter.dispatchReviewJobToGitHubActions(forkReviewJob, {
   policy: workerAdapter.workerAdapterPolicyFromEnv({
     REVIEWBOT_WORKER_ADAPTER: "github_actions",
-    REVIEWBOT_WORKER_GITHUB_REPO: "6529-Collections/6529reviewbot",
+    REVIEWBOT_WORKER_GITHUB_REPO: "6529-Collections/6529-reviewbot",
     REVIEWBOT_WORKER_GITHUB_WORKFLOW: "review-job.yml",
     REVIEWBOT_WORKER_GITHUB_REF: "main",
     REVIEWBOT_WORKER_GITHUB_DISPATCH_MODE: "api",
@@ -5713,7 +5713,7 @@ const missingApiTokenResultPromise = workerAdapter.dispatchReviewJobToGitHubActi
   {
     policy: workerAdapter.workerAdapterPolicyFromEnv({
       REVIEWBOT_WORKER_ADAPTER: "github_actions",
-      REVIEWBOT_WORKER_GITHUB_REPO: "6529-Collections/6529reviewbot",
+      REVIEWBOT_WORKER_GITHUB_REPO: "6529-Collections/6529-reviewbot",
       REVIEWBOT_WORKER_GITHUB_DISPATCH_MODE: "api",
     }),
   }
@@ -5723,7 +5723,7 @@ const failedApiDispatchResultPromise = workerAdapter.dispatchReviewJobToGitHubAc
   {
     policy: workerAdapter.workerAdapterPolicyFromEnv({
       REVIEWBOT_WORKER_ADAPTER: "github_actions",
-      REVIEWBOT_WORKER_GITHUB_REPO: "6529-Collections/6529reviewbot",
+      REVIEWBOT_WORKER_GITHUB_REPO: "6529-Collections/6529-reviewbot",
       REVIEWBOT_WORKER_GITHUB_DISPATCH_MODE: "api",
       REVIEWBOT_WORKER_GITHUB_TOKEN: "dispatch-token",
     }),
@@ -5740,7 +5740,7 @@ const missingInstallationResult = workerAdapter.dispatchReviewJobToGitHubActions
   {
     policy: {
       mode: "github_actions",
-      githubRepo: "6529-Collections/6529reviewbot",
+      githubRepo: "6529-Collections/6529-reviewbot",
       githubWorkflow: "review-job.yml",
       githubRef: "main",
       ghBin: "gh",
@@ -5806,7 +5806,7 @@ const serverAppDispatchOptions = serverCli.createServerOptionsFromEnv(
     REVIEWBOT_WORKER_GITHUB_APP_PRIVATE_KEY: githubAppPrivateKey.replace(/\n/g, "\\n"),
     REVIEWBOT_WORKER_GITHUB_APP_API_URL: "https://api.github.test",
     REVIEWBOT_WORKER_ADAPTER: "github_actions",
-    REVIEWBOT_WORKER_GITHUB_REPO: "6529-Collections/6529reviewbot",
+    REVIEWBOT_WORKER_GITHUB_REPO: "6529-Collections/6529-reviewbot",
     REVIEWBOT_WORKER_GITHUB_WORKFLOW: "review-job.yml",
     REVIEWBOT_WORKER_GITHUB_REF: "main",
     REVIEWBOT_WORKER_GITHUB_DISPATCH_MODE: "api",
@@ -5931,7 +5931,7 @@ const serverMainAppDispatchOptions = serverCli.createServerOptionsFromEnv(
     REVIEWBOT_GITHUB_APP_PRIVATE_KEY: githubAppPrivateKey.replace(/\n/g, "\\n"),
     REVIEWBOT_GITHUB_APP_API_URL: "https://api.github.test",
     REVIEWBOT_WORKER_ADAPTER: "github_actions",
-    REVIEWBOT_WORKER_GITHUB_REPO: "6529-Collections/6529reviewbot",
+    REVIEWBOT_WORKER_GITHUB_REPO: "6529-Collections/6529-reviewbot",
     REVIEWBOT_WORKER_GITHUB_WORKFLOW: "review-job.yml",
     REVIEWBOT_WORKER_GITHUB_REF: "main",
     REVIEWBOT_WORKER_GITHUB_DISPATCH_MODE: "api",
@@ -8062,7 +8062,7 @@ appServer.handleGitHubWebhook({
       webhookReplayCheck.checkWebhookReplayContract({
         quiet: true,
         docTexts: {
-          "README.md": "# 6529reviewbot\n",
+          "README.md": "# 6529-reviewbot\n",
           "docs/configuration.md": "# Configuration\n",
           "docs/github-app.md": "# GitHub App\n",
           "docs/incident-response.md": "# Incident Response\n",
@@ -8258,7 +8258,7 @@ appServer.handleGitHubWebhook({
   assert.equal(apiDispatchAttempts, 2);
   assert.equal(
     apiDispatchRequest.url,
-    "https://api.github.test/repos/6529-Collections/6529reviewbot/actions/workflows/review-job.yml/dispatches"
+    "https://api.github.test/repos/6529-Collections/6529-reviewbot/actions/workflows/review-job.yml/dispatches"
   );
   assert.equal(apiDispatchRequest.options.method, "POST");
   assert.equal(apiDispatchRequest.options.headers.authorization, "Bearer dispatch-token");
@@ -8973,7 +8973,7 @@ appServer.handleGitHubWebhook({
     },
   });
   assert.equal(stdoutNotification.delivered, true);
-  assert.match(alertOutput, /6529reviewbot/);
+  assert.match(alertOutput, /6529-reviewbot/);
   const slackWebhookFixture = [
     "https://hooks.slack.com/services",
     "T00000000",
@@ -9934,7 +9934,7 @@ async function runManifestConversionSmoke() {
           name: "6529bot",
           owner: { login: "6529-Collections" },
           html_url: "https://github.com/apps/6529bot",
-          external_url: "https://github.com/6529-Collections/6529reviewbot",
+          external_url: "https://github.com/6529-Collections/6529-reviewbot",
           client_id: "client-id",
           client_secret: "client-secret",
           webhook_secret: "webhook-secret",
@@ -9969,7 +9969,7 @@ async function runManifestConversionSmoke() {
       name: "6529bot",
       owner: { login: "github_pat_abcdefghijklmnopqrstuvwxyz1234567890" },
       html_url: "https://github.com/apps/sk-ant-api03-secretvalue1234567890",
-      external_url: "https://github.com/6529-Collections/6529reviewbot",
+      external_url: "https://github.com/6529-Collections/6529-reviewbot",
       client_id: "client-id",
       client_secret: "client-secret",
       webhook_secret: "webhook-secret",

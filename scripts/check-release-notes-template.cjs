@@ -13,7 +13,7 @@ const template = extractMarkdownTemplate(documentText);
 
 const requiredDocumentHeadings = ["# Release Notes Template"];
 const requiredTemplateHeadings = [
-  "# 6529reviewbot v0.x.x",
+  "# 6529-reviewbot v0.x.x",
   "## Who Should Use This",
   "## Highlights",
   "## Tested Configuration",

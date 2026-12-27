@@ -1,6 +1,6 @@
 # Compatibility Policy
 
-`6529reviewbot` is pre-v1 infrastructure. Until production dogfood is complete
+`6529-reviewbot` is pre-v1 infrastructure. Until production dogfood is complete
 and a stable compatibility promise is explicitly published, target repositories
 should pin the bot to an exact release tag or commit SHA before enabling live
 traffic.

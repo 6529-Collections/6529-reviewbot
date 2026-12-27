@@ -61,7 +61,7 @@ function checkGeneratedComments(configs, marker, findings) {
   const settings = {
     provider: "anthropic",
     model: "claude-opus-4-8",
-    repo: "6529-Collections/6529reviewbot",
+    repo: "6529-Collections/6529-reviewbot",
   };
   const pr = { number: 42 };
   const headSha = "abcdef1234567890abcdef1234567890abcdef12";

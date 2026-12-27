@@ -333,7 +333,7 @@ async function checkConversionContract(findings) {
           owner: { login: "github_pat_abcdefghijklmnopqrstuvwxyz1234567890" },
           html_url: "https://github.com/apps/sk-ant-api03-secretvalue1234567890",
           external_url:
-            "arn:aws:rds:us-east-1:123456789012:cluster:reviewbot\nhttps://github.com/6529-Collections/6529reviewbot",
+            "arn:aws:rds:us-east-1:123456789012:cluster:reviewbot\nhttps://github.com/6529-Collections/6529-reviewbot",
           client_id: "client-id",
           client_secret: "client-secret",
           webhook_secret: "webhook-secret",

@@ -52,7 +52,7 @@ For a custom operator file, use the same shape:
     },
     {
       "scopeType": "repo",
-      "scopeValue": "6529-Collections/6529reviewbot",
+      "scopeValue": "6529-Collections/6529-reviewbot",
       "dailyUsd": 10,
       "weeklyUsd": 50,
       "notes": "First target repository cap."

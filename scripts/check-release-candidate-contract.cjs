@@ -173,7 +173,7 @@ function checkMarkdownOutput(findings) {
     ready: false,
     generatedAt: "2026-06-13T00:00:00.000Z",
     package: {
-      name: "@6529/6529reviewbot",
+      name: "@6529/6529-reviewbot",
       version: "0.1.0",
     },
     git: {

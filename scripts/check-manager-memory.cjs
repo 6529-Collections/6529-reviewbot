@@ -59,9 +59,9 @@ function checkActiveContext(text, findings) {
   }
   for (const snippet of [
     "First file to read after compaction: this file.",
-    "Complete the `6529reviewbot` roadmap",
+    "Complete the `6529-reviewbot` roadmap",
     "Repository: `D:\\repos\\6529reviewbot`",
-    "Remote: `6529-Collections/6529reviewbot`",
+    "Remote: `6529-Collections/6529-reviewbot`",
     "Current branch:",
     "Current local changes:",
     "Current local validation:",

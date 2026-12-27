@@ -174,7 +174,7 @@ function checkDocs(docTexts, findings) {
       "npm run check:aws-iam-templates",
       "least-privilege roles for the bot repository",
       "Target application repositories should not receive AWS credentials",
-      "repo:6529-Collections/6529reviewbot:ref:refs/heads/main",
+      "repo:6529-Collections/6529-reviewbot:ref:refs/heads/main",
       "Use database roles/grants for table-level least privilege",
       "Do not copy the secret ARN or AWS role trust into target repositories.",
       "Confirm the trust policy `aud` condition",

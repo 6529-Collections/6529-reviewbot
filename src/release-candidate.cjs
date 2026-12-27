@@ -323,7 +323,7 @@ function preflightSummary(result, strict) {
 
 function formatReleaseCandidateBundleMarkdown(bundle) {
   const lines = [
-    "# 6529reviewbot Release Candidate Bundle",
+    "# 6529-reviewbot Release Candidate Bundle",
     "",
     [
       "This bundle is public-safe. It summarizes release readiness without raw secrets,",
