@@ -81,8 +81,8 @@ function checkCompleteNotes(findings) {
 function checkTitleRefSafety(findings) {
   const report = validateReleaseNotesPublication(
     completeReleaseNotesFixture().replace(
-      "# 6529reviewbot v0.1.0",
-      "# 6529reviewbot v0..1"
+      "# 6529-reviewbot v0.1.0",
+      "# 6529-reviewbot v0..1"
     )
   );
   if (report.ready) {
@@ -408,7 +408,7 @@ function checkDocs(docTexts, findings) {
 }
 
 function completeReleaseNotesFixture() {
-  return `# 6529reviewbot v0.1.0
+  return `# 6529-reviewbot v0.1.0
 
 Status: pre-v1 dogfood/community-review release.
 

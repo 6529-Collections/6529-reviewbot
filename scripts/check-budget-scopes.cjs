@@ -165,13 +165,13 @@ function sampleScopeValue(scope) {
     return "6529-Collections";
   }
   if (scope === "repo") {
-    return "6529-Collections/6529reviewbot";
+    return "6529-Collections/6529-reviewbot";
   }
   if (scope === "requestor") {
     return "maintainer";
   }
   if (scope === "pr") {
-    return "6529-Collections/6529reviewbot#123";
+    return "6529-Collections/6529-reviewbot#123";
   }
   if (scope === "provider") {
     return "anthropic";

@@ -1,11 +1,11 @@
 # Roadmap
 
 This roadmap captures the current product and architecture direction for
-`6529reviewbot`.
+`6529-reviewbot`.
 
 ## Direction
 
-Build `6529reviewbot` as a true central GitHub App, not merely a reusable
+Build `6529-reviewbot` as a true central GitHub App, not merely a reusable
 workflow copied into each target repository.
 
 The preferred production shape is:
@@ -225,7 +225,7 @@ Current model direction:
 
 The operational secret boundary should be explicit.
 
-Owned by `6529reviewbot` / bot backend:
+Owned by `6529-reviewbot` / bot backend:
 
 - GitHub App private key;
 - GitHub webhook secret;
@@ -245,7 +245,7 @@ Owned by `6529.io`:
 Shared contract, not shared secrets:
 
 - `6529.io` proves user identity and admin permission.
-- `6529reviewbot` verifies that proof before privileged API actions.
+- `6529-reviewbot` verifies that proof before privileged API actions.
 - Bot provider keys, GitHub App credentials, and AWS access do not move into
   the frontend repo or browser runtime.
 
@@ -420,7 +420,7 @@ operational hardening and evidence collection:
 
 ## Current Progress
 
-Completed in `6529reviewbot`:
+Completed in `6529-reviewbot`:
 
 - central GitHub App skeleton and webhook verifier;
 - trusted-actor admission for public repositories;
@@ -857,10 +857,10 @@ Completed in `6529reviewbot`:
   completed for the target repositories, with the central worker dispatch path
   enabled for allowlisted live PR traffic.
 - target repository configs merged on `6529-safe-app`, `6529Stream`,
-  `6529seize-frontend`, `6529seize-backend`, and `6529reviewbot` with the
+  `6529seize-frontend`, `6529seize-backend`, and `6529-reviewbot` with the
   conservative `anthropic:claude-opus-4-8` single-lane dogfood posture.
 
-In progress in `6529reviewbot`:
+In progress in `6529-reviewbot`:
 
 - limited live dogfood operations on real allowlisted-author PR traffic across
   the target repositories;

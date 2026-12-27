@@ -24,7 +24,7 @@ const requiredRules = [
 
 const requiredByFile = {
   [codeownersPath]: [
-    "Default review ownership for 6529reviewbot.",
+    "Default review ownership for 6529-reviewbot.",
     "dedicated 6529 maintainer team",
     ...requiredRules,
   ],

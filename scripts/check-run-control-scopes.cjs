@@ -159,7 +159,7 @@ function sampleJob() {
   return {
     id: "rj_scope_contract",
     runKey: "rk_scope_contract",
-    repository: { fullName: "6529-Collections/6529reviewbot" },
+    repository: { fullName: "6529-Collections/6529-reviewbot" },
     prNumber: 123,
     requestor: "maintainer",
     headSha: "abc123",
@@ -174,8 +174,8 @@ function sampleJob() {
 function sampleSubject() {
   return {
     org: "6529-Collections",
-    repo: "6529-Collections/6529reviewbot",
-    pr: "6529-Collections/6529reviewbot#123",
+    repo: "6529-Collections/6529-reviewbot",
+    pr: "6529-Collections/6529-reviewbot#123",
     requestor: "maintainer",
     provider: "anthropic",
     model: "claude-opus-4-8",
@@ -191,13 +191,13 @@ function sampleScopeValue(scope) {
     return "6529-Collections";
   }
   if (scope === "repo") {
-    return "6529-Collections/6529reviewbot";
+    return "6529-Collections/6529-reviewbot";
   }
   if (scope === "requestor") {
     return "maintainer";
   }
   if (scope === "pr") {
-    return "6529-Collections/6529reviewbot#123";
+    return "6529-Collections/6529-reviewbot#123";
   }
   if (scope === "provider") {
     return "anthropic";

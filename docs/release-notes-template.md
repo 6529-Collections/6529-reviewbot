@@ -13,7 +13,7 @@ Markdown before publishing. If no risks are accepted, the deferrals section can
 state `No accepted deferrals`.
 
 ```markdown
-# 6529reviewbot v0.x.x
+# 6529-reviewbot v0.x.x
 
 Status: pre-v1 dogfood/community-review release.
 

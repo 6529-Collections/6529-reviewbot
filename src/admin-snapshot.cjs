@@ -243,7 +243,7 @@ function snapshotWarnings(checks = []) {
 
 function formatAdminSnapshotMarkdown(snapshot) {
   const lines = [
-    "# 6529reviewbot Admin Snapshot",
+    "# 6529-reviewbot Admin Snapshot",
     "",
     `Generated: ${snapshot.generatedAt}`,
     `Overall: ${snapshot.ok ? "ok" : "attention required"}`,

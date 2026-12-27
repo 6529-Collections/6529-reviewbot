@@ -36,7 +36,7 @@ For the first live dogfood repository:
 
 ```text
 REVIEWBOT_WORKER_ADAPTER=github_actions
-REVIEWBOT_WORKER_GITHUB_REPO=6529-Collections/6529reviewbot
+REVIEWBOT_WORKER_GITHUB_REPO=6529-Collections/6529-reviewbot
 REVIEWBOT_WORKER_GITHUB_WORKFLOW=review-job.yml
 REVIEWBOT_WORKER_GITHUB_REF=main
 REVIEWBOT_MAX_JOBS_PER_DELIVERY=4
@@ -56,7 +56,7 @@ be enabled only after command-triggered reviews prove that comments, ledgers,
 and alerts are healthy.
 
 Before switching out of `noop`, record the dispatch credential posture. Prefer
-a dispatch-only GitHub App installed only on `6529-Collections/6529reviewbot`
+a dispatch-only GitHub App installed only on `6529-Collections/6529-reviewbot`
 with `Actions: write`. If operators reuse the main App credentials or
 `REVIEWBOT_WORKER_GITHUB_TOKEN`, record that fallback and accepted permission
 boundary in private evidence before enabling worker traffic.

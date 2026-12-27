@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for helping improve `6529reviewbot`.
+Thanks for helping improve `6529-reviewbot`.
 
 Submit contributions under the [Apache License, Version 2.0](LICENSE).
 Preserve the bot's trust boundaries and cost controls.
@@ -8,7 +8,7 @@ Preserve the bot's trust boundaries and cost controls.
 ## Reporting a bug
 
 Report bugs, ideas and documentation problems as
-[issues](https://github.com/6529-Collections/6529reviewbot/issues/new/choose).
+[issues](https://github.com/6529-Collections/6529-reviewbot/issues/new/choose).
 
 - Search the open and closed issues first. If the bug is already there,
   add a thumbs-up, or a comment with details the issue lacks.
@@ -29,7 +29,7 @@ Report bugs, ideas and documentation problems as
 
 For now, maintainers accept pull requests from outside the team only for
 issues labelled
-[`help wanted`](https://github.com/6529-Collections/6529reviewbot/labels/help%20wanted).
+[`help wanted`](https://github.com/6529-Collections/6529-reviewbot/labels/help%20wanted).
 
 1. Comment on the issue to claim it before you start, and check that
    nobody else has claimed it.

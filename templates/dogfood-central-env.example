@@ -36,7 +36,7 @@ REVIEWBOT_BUDGET_PR_DAILY_USD=5
 # Start dogfood with noop for webhook/admission verification, then switch to
 # github_actions or local once operators are ready for live model calls.
 REVIEWBOT_WORKER_ADAPTER=noop
-REVIEWBOT_WORKER_GITHUB_REPO=6529-Collections/6529reviewbot
+REVIEWBOT_WORKER_GITHUB_REPO=6529-Collections/6529-reviewbot
 REVIEWBOT_WORKER_GITHUB_WORKFLOW=review-job.yml
 REVIEWBOT_WORKER_GITHUB_RESPONSIVENESS_WORKFLOW=responsiveness-review.yml
 REVIEWBOT_WORKER_GITHUB_REF=main

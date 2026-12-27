@@ -1,7 +1,7 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "6529reviewbot Usage API",
+    "title": "6529-reviewbot Usage API",
     "version": "0.1.0",
     "description": "Read-side API contract for public 6529.io transparency pages and private 6529.io admin dashboards."
   },

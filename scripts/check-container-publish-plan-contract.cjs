@@ -93,7 +93,7 @@ function checkReadyPlan(findings) {
 function checkPlaceholderImagePlan(findings) {
   const plan = collectContainerPublishPlan({
     release: "v0.2.0",
-    image: "registry.example.com/6529reviewbot",
+    image: "registry.example.com/6529-reviewbot",
     requireImage: true,
     git: cleanMainGit(),
     containerCheckResult: {
@@ -107,10 +107,10 @@ function checkPlaceholderImagePlan(findings) {
   if (!plan.errors.some((error) => error.includes("documentation, example, local, or reserved registries"))) {
     findings.push("container placeholder registry errors must explain the reserved-registry requirement.");
   }
-  if (!isPlaceholderImageRepository("registry.example.com/6529reviewbot")) {
+  if (!isPlaceholderImageRepository("registry.example.com/6529-reviewbot")) {
     findings.push("container publish plan must classify example registries as placeholders.");
   }
-  if (!isPlaceholderImageRepository("localhost:5000/6529reviewbot")) {
+  if (!isPlaceholderImageRepository("localhost:5000/6529-reviewbot")) {
     findings.push("container publish plan must classify local registries as placeholders.");
   }
 }
@@ -155,7 +155,7 @@ function checkMissingImagePlan(findings) {
 
 function checkImageValidation(findings) {
   try {
-    normalizeImageRef("https://registry.example.com/6529reviewbot");
+    normalizeImageRef("https://registry.example.com/6529-reviewbot");
     findings.push("container publish plan must reject image refs that include URL schemes.");
   } catch (error) {
     if (!String(error.message).includes("URL scheme")) {
@@ -163,7 +163,7 @@ function checkImageValidation(findings) {
     }
   }
   try {
-    normalizeImageRef("registry.example.com/6529reviewbot:latest");
+    normalizeImageRef("registry.example.com/6529-reviewbot:latest");
     findings.push("container publish plan must reject image refs that include tags.");
   } catch (error) {
     if (!String(error.message).includes("must not include a tag")) {
@@ -171,7 +171,7 @@ function checkImageValidation(findings) {
     }
   }
   try {
-    normalizeImageRef("registry.example.com/team:latest/6529reviewbot");
+    normalizeImageRef("registry.example.com/team:latest/6529-reviewbot");
     findings.push("container publish plan must reject image refs with tag-like path segments.");
   } catch (error) {
     if (!String(error.message).includes("must not include a tag")) {
@@ -179,7 +179,7 @@ function checkImageValidation(findings) {
     }
   }
   try {
-    normalizeImageRef("registry.example.com/6529reviewbot@sha256:abc");
+    normalizeImageRef("registry.example.com/6529-reviewbot@sha256:abc");
     findings.push("container publish plan must reject image refs that include digests.");
   } catch (error) {
     if (!String(error.message).includes("must not include a digest")) {
@@ -187,7 +187,7 @@ function checkImageValidation(findings) {
     }
   }
   try {
-    normalizeImageRef("registry.example.com//6529reviewbot");
+    normalizeImageRef("registry.example.com//6529-reviewbot");
     findings.push("container publish plan must reject image refs with empty path segments.");
   } catch (error) {
     if (!String(error.message).includes("empty path segments")) {
@@ -202,11 +202,11 @@ function checkImageValidation(findings) {
       findings.push("container image uppercase rejection should be explicit.");
     }
   }
-  if (normalizeImageRef("registry.example.com:5000/6529reviewbot") !== "registry.example.com:5000/6529reviewbot") {
+  if (normalizeImageRef("registry.example.com:5000/6529-reviewbot") !== "registry.example.com:5000/6529-reviewbot") {
     findings.push("container publish plan must allow numeric registry ports.");
   }
   try {
-    normalizeImageRef("registry.example.com:port/6529reviewbot");
+    normalizeImageRef("registry.example.com:port/6529-reviewbot");
     findings.push("container publish plan must reject image refs with non-numeric registry ports.");
   } catch (error) {
     if (!String(error.message).includes("registry port")) {

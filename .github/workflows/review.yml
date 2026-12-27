@@ -33,7 +33,7 @@ on:
         default: ""
         type: string
       bot_ref:
-        description: Ref of 6529reviewbot to checkout.
+        description: Ref of 6529-reviewbot to checkout.
         required: false
         default: main
         type: string
@@ -75,10 +75,10 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Checkout 6529reviewbot
+      - name: Checkout 6529-reviewbot
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
-          repository: 6529-Collections/6529reviewbot
+          repository: 6529-Collections/6529-reviewbot
           ref: ${{ inputs.bot_ref }}
           path: bot
           persist-credentials: false

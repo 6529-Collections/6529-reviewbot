@@ -4,7 +4,7 @@ const { redactSensitiveText } = require("./diagnostics.cjs");
 const { releaseTagNameError } = require("./release-version.cjs");
 
 const REQUIRED_HEADINGS = [
-  "# 6529reviewbot ",
+  "# 6529-reviewbot ",
   "## Who Should Use This",
   "## Highlights",
   "## Tested Configuration",
@@ -161,6 +161,8 @@ function formatPublicationReport(report) {
 
 function checkRequiredHeadings(text, errors) {
   for (const heading of REQUIRED_HEADINGS) {
+    // checkTitle validates the release heading under either repository name.
+    if (heading.startsWith("# ")) continue;
     if (!text.includes(heading)) {
       errors.push(`release notes must include '${heading}'.`);
     }
@@ -168,9 +170,9 @@ function checkRequiredHeadings(text, errors) {
 }
 
 function checkTitle(text, errors) {
-  const match = text.match(/^# 6529reviewbot (v[0-9][0-9A-Za-z._-]*)\s*$/m);
+  const match = text.match(/^# 6529-?reviewbot (v[0-9][0-9A-Za-z._-]*)\s*$/m);
   if (!match) {
-    errors.push("release notes title must look like '# 6529reviewbot v0.1.0'.");
+    errors.push("release notes title must look like '# 6529-reviewbot v0.1.0'.");
     return;
   }
   const tagNameError = releaseTagNameError(match[1]);

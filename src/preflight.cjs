@@ -410,7 +410,7 @@ function shouldRequireProviderKey(provider, workerPolicy = {}, profile = "server
 
 function formatPreflightResult(result) {
   const lines = [];
-  lines.push(`6529reviewbot preflight: ${result.ok ? "ok" : "failed"}`);
+  lines.push(`6529-reviewbot preflight: ${result.ok ? "ok" : "failed"}`);
   lines.push(`profile: ${result.profile}`);
   lines.push("");
   lines.push("Checks:");

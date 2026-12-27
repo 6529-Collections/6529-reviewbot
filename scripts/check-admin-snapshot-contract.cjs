@@ -177,7 +177,7 @@ async function checkWarningAndRedactionContract(findings) {
       findings.push("admin snapshot output must preserve redacted placeholders for operators.");
     }
   }
-  if (!markdown.includes("# 6529reviewbot Admin Snapshot")) {
+  if (!markdown.includes("# 6529-reviewbot Admin Snapshot")) {
     findings.push("admin snapshot markdown must keep its public-safe heading.");
   }
   if (!markdown.includes("Overall: attention required")) {

@@ -1,5 +1,5 @@
 {
-  "name": "@6529/6529reviewbot",
+  "name": "@6529/6529-reviewbot",
   "version": "0.1.0",
   "private": true,
   "description": "Provider-neutral AI pull request review bot for 6529 repositories.",
@@ -7,12 +7,12 @@
   "type": "commonjs",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/6529-Collections/6529reviewbot.git"
+    "url": "git+https://github.com/6529-Collections/6529-reviewbot.git"
   },
   "bugs": {
-    "url": "https://github.com/6529-Collections/6529reviewbot/issues"
+    "url": "https://github.com/6529-Collections/6529-reviewbot/issues"
   },
-  "homepage": "https://github.com/6529-Collections/6529reviewbot#readme",
+  "homepage": "https://github.com/6529-Collections/6529-reviewbot#readme",
   "engines": {
     "node": ">=22"
   },

@@ -20,7 +20,7 @@ jobs:
   review:
     # This template documents the intended caller shape. The reusable workflow
     # will be finalized after the bot repo's first release tag.
-    uses: 6529-Collections/6529reviewbot/.github/workflows/review.yml@v0
+    uses: 6529-Collections/6529-reviewbot/.github/workflows/review.yml@v0
     with:
       pr_number: ${{ github.event_name == 'workflow_dispatch' && inputs.pr_number || github.event.pull_request.number }}
       head_sha: ${{ github.event.pull_request.head.sha || '' }}

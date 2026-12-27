@@ -1,5 +1,5 @@
 name: Bug report
-description: Report a reproducible problem with 6529reviewbot.
+description: Report a reproducible problem with 6529-reviewbot.
 title: "[Bug]: "
 labels: ["bug", "needs triage"]
 body:

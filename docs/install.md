@@ -1,9 +1,9 @@
 # Installation And Onboarding
 
-This guide is the shortest path from a fresh `6529reviewbot` checkout to a
+This guide is the shortest path from a fresh `6529-reviewbot` checkout to a
 conservative dogfood installation of the central GitHub App named `6529bot`.
 
-`6529reviewbot` is pre-v1 infrastructure. Start with one trusted repository,
+`6529-reviewbot` is pre-v1 infrastructure. Start with one trusted repository,
 `noop` workers, strict budgets, and command-only reviews. Move to live model
 calls only after webhook delivery, admission, budget, ledger, and rollback
 paths are verified.
@@ -236,7 +236,7 @@ in this repository. Then set:
 
 ```text
 REVIEWBOT_WORKER_ADAPTER=github_actions
-REVIEWBOT_WORKER_GITHUB_REPO=6529-Collections/6529reviewbot
+REVIEWBOT_WORKER_GITHUB_REPO=6529-Collections/6529-reviewbot
 REVIEWBOT_WORKER_GITHUB_WORKFLOW=review-job.yml
 ```
 

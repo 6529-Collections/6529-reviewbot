@@ -314,7 +314,7 @@ without a token. This supports public forks and fails closed for private forks
 unless an operator adds an explicitly approved fork access path.
 
 The server-side dispatcher still needs a credential that can dispatch workflows
-in `6529-Collections/6529reviewbot`. Prefer
+in `6529-Collections/6529-reviewbot`. Prefer
 `REVIEWBOT_WORKER_GITHUB_DISPATCH_MODE=api` with
 `REVIEWBOT_WORKER_GITHUB_INSTALLATION_ID` for the GitHub App installation on
 the central bot repository. The server then mints a short-lived installation

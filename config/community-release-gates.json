@@ -1,7 +1,7 @@
 {
   "version": 1,
   "release": "community-release",
-  "description": "Broad community-use release gates for 6529reviewbot.",
+  "description": "Broad community-use release gates for 6529-reviewbot.",
   "checklist": "docs/release-readiness.md",
   "gates": [
     {

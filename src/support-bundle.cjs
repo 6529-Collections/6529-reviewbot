@@ -146,7 +146,7 @@ function formatSupportBundleMarkdown(bundle) {
   const gitBranch = supportText(bundle.git.branch || "unknown");
   const gitCommit = supportText(bundle.git.commit || "unknown");
   const lines = [
-    "# 6529reviewbot Support Bundle",
+    "# 6529-reviewbot Support Bundle",
     "",
     "This bundle is sanitized. It reports secret presence, not secret values.",
     "",

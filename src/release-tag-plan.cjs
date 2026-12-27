@@ -179,7 +179,7 @@ function collectReleaseNotesState(options = {}) {
 }
 
 function releaseFromReleaseNotes(markdown) {
-  const match = String(markdown || "").match(/^#\s+6529reviewbot\s+([vV]?[0-9][0-9A-Za-z._-]*)\s*$/m);
+  const match = String(markdown || "").match(/^#\s+6529-?reviewbot\s+([vV]?[0-9][0-9A-Za-z._-]*)\s*$/m);
   return match ? normalizeReleaseVersion(match[1]) : "";
 }
 

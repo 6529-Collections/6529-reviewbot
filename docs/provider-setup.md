@@ -1,6 +1,6 @@
 # Provider Setup
 
-`6529reviewbot` supports Anthropic, OpenAI, and OpenRouter. Provider setup is
+`6529-reviewbot` supports Anthropic, OpenAI, and OpenRouter. Provider setup is
 centralized in the bot environment. Target repositories should not receive
 provider keys or provider billing credentials.
 

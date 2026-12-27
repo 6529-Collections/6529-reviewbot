@@ -1,4 +1,4 @@
-# 6529reviewbot Docs
+# 6529-reviewbot Docs
 
 Use this index as the canonical map for public documentation in this
 repository. Product, security, deployment, release, and operator runbooks should

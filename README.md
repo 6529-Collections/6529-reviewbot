@@ -1,8 +1,8 @@
-# 6529reviewbot
+# 6529-reviewbot
 
 Provider-neutral AI pull request review bot for 6529 repositories.
 
-`6529reviewbot` runs focused PR reviews, posts concise GitHub comments as
+`6529-reviewbot` runs focused PR reviews, posts concise GitHub comments as
 `6529bot`, and records token and cost telemetry to an isolated AWS usage
 ledger. The bot is designed to be used across multiple repositories while
 keeping provider keys, AWS access, and bot code out of target repo pull
@@ -678,7 +678,7 @@ Worker adapter:
 
 ```text
 REVIEWBOT_WORKER_ADAPTER=noop|local|github_actions
-REVIEWBOT_WORKER_GITHUB_REPO=6529-Collections/6529reviewbot
+REVIEWBOT_WORKER_GITHUB_REPO=6529-Collections/6529-reviewbot
 REVIEWBOT_WORKER_GITHUB_WORKFLOW=review-job.yml
 ```
 

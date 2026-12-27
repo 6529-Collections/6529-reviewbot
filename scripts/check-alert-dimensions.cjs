@@ -102,7 +102,7 @@ function checkGeneratedSpikeAlerts(dimensions, findings) {
     events: [
       {
         createdAt: "2026-06-13T09:30:00.000Z",
-        repoFullName: "6529-Collections/6529reviewbot",
+        repoFullName: "6529-Collections/6529-reviewbot",
         prNumber: 123,
         requestor: "maintainer",
         reviewKind: "security",

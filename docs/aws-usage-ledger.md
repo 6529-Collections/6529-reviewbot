@@ -153,7 +153,7 @@ Do not rely on `secrets: inherit`; see
 
 The IAM role trust policy must match the workflow identity that actually
 assumes the role. For centralized execution, trust
-`6529-Collections/6529reviewbot`. For direct caller-repo execution, trust only
+`6529-Collections/6529-reviewbot`. For direct caller-repo execution, trust only
 the specific caller repositories that should be allowed to write usage events.
 
 Start from [AWS IAM Templates](../infra/aws/README.md) when creating OIDC

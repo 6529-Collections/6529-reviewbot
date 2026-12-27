@@ -9,7 +9,7 @@ The intended flow is:
 2. `6529.io` decides whether that user can administer `6529bot`.
 3. A trusted 6529 server or gateway calls the bot API with a short-lived signed
    admin assertion.
-4. `6529reviewbot` verifies that assertion before returning private usage or
+4. `6529-reviewbot` verifies that assertion before returning private usage or
    budget data.
 
 The browser never receives the bot admin signing secret.
@@ -105,6 +105,6 @@ browser storage, or public repository variables.
 For the recommended server-side 6529.io client helper and dashboard call list,
 see [6529.io Admin Integration](6529-io-admin-integration.md).
 
-Rotate the secret by deploying `6529.io` and `6529reviewbot` with overlapping
+Rotate the secret by deploying `6529.io` and `6529-reviewbot` with overlapping
 support or a short maintenance window. Keep assertion TTL short enough that a
 captured request is not useful.

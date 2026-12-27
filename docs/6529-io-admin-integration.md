@@ -1,6 +1,6 @@
 # 6529.io Admin Integration
 
-The private `6529.io` admin page should call `6529reviewbot` from trusted
+The private `6529.io` admin page should call `6529-reviewbot` from trusted
 server-side code. The browser should authenticate to `6529.io`; the `6529.io`
 server should verify the operator, sign a short-lived admin assertion, call the
 bot API, and return only the data the page needs.
@@ -14,7 +14,7 @@ provider keys to frontend JavaScript.
 integrations:
 
 ```js
-const { createUsageApiClient } = require("./path/to/6529reviewbot/src/usage-api-client.cjs");
+const { createUsageApiClient } = require("./path/to/6529-reviewbot/src/usage-api-client.cjs");
 
 const client = createUsageApiClient({
   settings: {

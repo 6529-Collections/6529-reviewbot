@@ -72,7 +72,7 @@ function parseArgs(argv) {
 function printUsage() {
   console.log(`Usage: node bin/apply-ledger-schema.cjs [options]
 
-Print or apply the Aurora PostgreSQL schema used by the 6529reviewbot usage,
+Print or apply the Aurora PostgreSQL schema used by the 6529-reviewbot usage,
 budget, and job ledgers.
 
 Options:

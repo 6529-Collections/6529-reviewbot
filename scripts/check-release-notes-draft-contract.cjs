@@ -72,7 +72,7 @@ function checkDefaultDraft(findings) {
   }
   const markdown = formatReleaseNotesMarkdown(draft);
   for (const snippet of [
-    "# 6529reviewbot v0.1.0",
+    "# 6529-reviewbot v0.1.0",
     "Status: pre-v1 dogfood/community-review release.",
     "Providers/models: anthropic:claude-opus-5-5",
     "openrouter:explicit required",
@@ -125,7 +125,7 @@ function checkCandidateFileDraft(findings) {
         version: 1,
         release: "arn:aws:iam::123456789012:role/private",
         ready: true,
-        package: { name: "@6529/6529reviewbot", version: "0.1.0" },
+        package: { name: "@6529/6529-reviewbot", version: "0.1.0" },
         git: { branch: "main", commit: "abcdef123456" },
         readiness: {
           releaseGates: { ready: true, total: 2, complete: 2, deferred: 0, pending: 0, blocked: 0, missingStatusIds: [] },

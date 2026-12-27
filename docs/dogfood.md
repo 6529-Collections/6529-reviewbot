@@ -33,7 +33,7 @@ Start with command-only mode when testing a new repo. Copy the template from
 this repository into the target repository as `.github/6529bot.yml`:
 
 ```bash
-cp /path/to/6529reviewbot/templates/dogfood-command-only-config.yml .github/6529bot.yml
+cp /path/to/6529-reviewbot/templates/dogfood-command-only-config.yml .github/6529bot.yml
 ```
 
 This repository also carries its own command-only `.github/6529bot.yml` so it
@@ -59,7 +59,7 @@ Move to limited initial PR reviews after webhook delivery, admission, budget,
 usage, and alerts are verified:
 
 ```bash
-cp /path/to/6529reviewbot/templates/dogfood-repository-config.yml .github/6529bot.yml
+cp /path/to/6529-reviewbot/templates/dogfood-repository-config.yml .github/6529bot.yml
 ```
 
 Validate the file from this repository before opening the target-repo PR:
@@ -131,7 +131,7 @@ changes.
 For a target repository checkout, point the validator at that repo's file:
 
 ```bash
-node /path/to/6529reviewbot/bin/validate-repository-config.cjs .github/6529bot.yml
+node /path/to/6529-reviewbot/bin/validate-repository-config.cjs .github/6529bot.yml
 ```
 
 The config is read from the target repo base ref. A PR author cannot change bot

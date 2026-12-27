@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "title": "6529reviewbot release operations map",
+  "title": "6529-reviewbot release operations map",
   "description": "Public-safe map of the recurring checks, private operator evidence overlays, and release bundle commands used while preparing dogfood, production cutover, and community releases.",
   "phases": [
     {

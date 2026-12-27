@@ -52,7 +52,7 @@ function parseArgs(argv) {
 }
 
 function helpText() {
-  return `Generate a sanitized 6529reviewbot support bundle.
+  return `Generate a sanitized 6529-reviewbot support bundle.
 
 Usage:
   npm run support:bundle

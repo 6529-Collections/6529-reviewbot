@@ -84,7 +84,7 @@ const fixtures = [
       env: {
         ...baseEnv,
         REVIEWBOT_WORKER_ADAPTER: "github_actions",
-        REVIEWBOT_WORKER_GITHUB_REPO: "6529-Collections/6529reviewbot",
+        REVIEWBOT_WORKER_GITHUB_REPO: "6529-Collections/6529-reviewbot",
         REVIEWBOT_WORKER_GITHUB_WORKFLOW: "review-job.yml",
         REVIEWBOT_WORKER_GITHUB_REF: "main",
         REVIEWBOT_WORKER_GITHUB_DISPATCH_MODE: "api",

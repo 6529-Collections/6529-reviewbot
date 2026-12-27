@@ -43,14 +43,14 @@ Replace every placeholder before applying:
 Prefer trusting the bot repository only:
 
 ```text
-repo:6529-Collections/6529reviewbot:ref:refs/heads/main
+repo:6529-Collections/6529-reviewbot:ref:refs/heads/main
 ```
 
 If a workflow uses protected GitHub environments, use an environment-scoped
 subject instead and document the environment protection rules:
 
 ```text
-repo:6529-Collections/6529reviewbot:environment:<environment-name>
+repo:6529-Collections/6529-reviewbot:environment:<environment-name>
 ```
 
 ## Database Permissions
