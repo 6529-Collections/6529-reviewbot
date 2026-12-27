@@ -186,25 +186,33 @@ the budget ledger use its name. Coordinate the switch before merging a
 workflow that checks out the new name.
 
 1. Record the repository ID, worker revision and existing trust policy.
-   Check for active reviews of the repository itself. Wait for those to
-   finish. Check callers of reusable workflows and the worker dispatch
-   target. Do not rely on redirects for Actions.
+   Pause reviews of this repository before the rename. Add both full names
+   to `REVIEWBOT_DISABLED_REPOS` on every App instance. Keep existing entries.
+   Hold any independent self-review triggers separately. Wait for active
+   reviews of this repository to finish. Check reusable workflow callers
+   and the worker dispatch target. Do not rely on redirects for Actions.
 2. Check repository allowlists, denylists and public usage filters. Compare
    the enabled repository and PR budget policies with daily, weekly and
    monthly spend. Stop if the destination already has conflicting policies
    or history.
-3. Temporarily allow both exact repository names in the AWS role's subject
-   condition. Keep all other conditions and permissions. Rename the repository,
-   verify its ID and switch `REVIEWBOT_WORKER_GITHUB_REPO` to the new name.
+3. Temporarily trust both exact repository subjects in the AWS role.
+   Keep the audience and other conditions unchanged. Rename the repository
+   and verify its ID. Read `sub_claim_prefix` from the new repository's
+   `actions/oidc/customization/sub` endpoint. GitHub can include the owner
+   and repository IDs in the subject after a rename. Match that prefix
+   before running jobs. Switch `REVIEWBOT_WORKER_GITHUB_REPO` and update
+   any matching `REVIEWBOT_USAGE_API_PUBLIC_REPOS` entries and allowlists.
+   Keep the pause in effect.
 4. Before accepting reviews of the renamed repository, move the matching
    budget scopes and repository keys in usage, job and run records together
    in one transaction. Preserve costs, timestamps, run keys and original
    webhook payloads. Compare the limits and spend totals before committing.
    Roll back the transaction on any mismatch.
-5. Confirm a new dispatch, a successful ledger write and a posted review.
-   Check for failed dispatches during the switch and replay only missed
-   work. Remove the old trust subject after old jobs drain. Keep the old
-   repository name unused.
+5. Use another target repository to confirm a new dispatch, a ledger write
+   and a posted review. Check for jobs that failed to assume the AWS role.
+   Remove the old trust subject after old jobs drain. Restore the original
+   `REVIEWBOT_DISABLED_REPOS` list with any permanent exclusion renamed.
+   Resume self-review and replay only missed work. Keep the old name unused.
 
 If the switch fails, restore the previous repository name and worker
 revision while both subjects are trusted. Reverse any committed key changes
