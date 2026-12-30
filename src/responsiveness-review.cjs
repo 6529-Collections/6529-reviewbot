@@ -158,6 +158,7 @@ function readSettings(args, env = process.env) {
     ),
     jobId: args.jobId || env.REVIEWBOT_JOB_ID || "",
     runKey: args.runKey || env.REVIEWBOT_RUN_KEY || "",
+    runClaimHeld: env.REVIEWBOT_RUN_CLAIM_HELD === "true",
     workspace,
     summaryPath: path.resolve(args.summary || path.join(workspace, "summary.md")),
     planPath: path.resolve(args.plan || path.join(workspace, "plan.json")),
@@ -300,11 +301,14 @@ function jobFromSettings(settings) {
 }
 
 function beginRunWork(settings, job) {
-  if (!settings.runControlLedger.enabled || !job.id || !job.runKey) {
+  // bin/run-review-job.cjs takes the claim before it starts this process.
+  if (!settings.runControlLedger.enabled || settings.runClaimHeld || !job.id || !job.runKey) {
     return true;
   }
   const result = beginRunClaimWork(settings.runControlLedger, job, {
     metadata: { worker: "responsiveness-review", workflowRunId: settings.workflowRunId },
+    // A failing benchmark also completes the claim, and re-running its workflow must update the comment.
+    rerunCompleted: true,
   });
   if (result.error) {
     console.warn(`run-control begin update failed: ${safeErrorLine(result.error)}`);
@@ -317,7 +321,7 @@ function updateRunStatus(settings, job, status, metadata) {
     return;
   }
   const result = updateRunClaimStatus(settings.runControlLedger, job, status, {
-    metadata,
+    metadata: { ...metadata, workflowRunId: settings.workflowRunId },
   });
   if (result.error) {
     console.warn(`run-control update failed: ${safeErrorLine(result.error)}`);
@@ -1227,6 +1231,7 @@ if (require.main === module) {
 }
 
 module.exports = {
+  beginRunWork,
   buildVisibleBody,
   buildVisualReviewPrompt,
   collectVisualImages,

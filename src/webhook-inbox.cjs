@@ -2,6 +2,7 @@
 
 const { executeStatement, fieldValue, stringParam, longParam } = require("./data-api.cjs");
 const { safeErrorLine } = require("./diagnostics.cjs");
+const { REVIEW_KINDS } = require("./github-webhook.cjs");
 const { quoteIdent, usageLedgerSettingsFromEnv } = require("./usage-ledger.cjs");
 
 const RETRYABLE_STATUSES = ["received", "retry_pending", "processing"];
@@ -67,10 +68,13 @@ function createWebhookInbox(settings = webhookInboxSettingsFromEnv(), options = 
     settings,
     recordReceived(event) {
       return safeWrite(
-        () => execute(settings, ...queryArgs(buildReceivedUpsert(settings.schema, event, settings.retryDelaySeconds)), {
-          tempPrefix: "6529-webhook-inbox-received-",
-          maxBuffer: 16 * 1024 * 1024,
-        }),
+        () => {
+          const response = execute(settings, ...queryArgs(buildReceivedUpsert(settings.schema, event, settings.retryDelaySeconds)), {
+            tempPrefix: "6529-webhook-inbox-received-",
+            maxBuffer: 16 * 1024 * 1024,
+          });
+          return { retryJobs: parseJson(fieldValue(response?.records?.[0]?.[0])) };
+        },
         {}
       );
     },
@@ -109,13 +113,14 @@ function createWebhookInbox(settings = webhookInboxSettingsFromEnv(), options = 
         {}
       );
     },
-    markFailed(deliveryId, reason = "") {
+    markFailed(deliveryId, reason = "", options = {}) {
       return safeWrite(
         () => execute(settings, ...queryArgs(buildStatusUpdate(settings.schema, deliveryId, {
           status: "failed",
           reason,
           lastError: reason,
           nextAttemptAt: null,
+          retryJobs: options.retryJobs,
         })), { tempPrefix: "6529-webhook-inbox-failed-" }),
         {}
       );
@@ -142,6 +147,9 @@ function createWebhookInbox(settings = webhookInboxSettingsFromEnv(), options = 
   };
 }
 
+// A delivery can arrive again under the same id. Until it is finished, its retry list stays in the
+// row and is returned, so the redelivery runs only the jobs that may still run. A processed or
+// ignored delivery starts over with all its jobs. Those and failed ones get new attempts.
 function buildReceivedUpsert(schema, event = {}, retryDelaySeconds = DEFAULT_RETRY_DELAY_SECONDS) {
   const deliveryId = requiredDeliveryId(event);
   const normalized = normalizeInboxEvent(event);
@@ -183,7 +191,17 @@ on conflict (delivery_id) do update set
   comment_id = excluded.comment_id,
   actor = excluded.actor,
   installation_id = excluded.installation_id,
-  normalized_event = excluded.normalized_event,
+  normalized_event = case
+    when ${quoteIdent(schema)}.ai_review_webhook_inbox.status in ('processed', 'ignored')
+      then excluded.normalized_event
+    else excluded.normalized_event || jsonb_strip_nulls(jsonb_build_object(
+      'retryJobs', ${quoteIdent(schema)}.ai_review_webhook_inbox.normalized_event->'retryJobs'
+    ))
+  end,
+  attempt_count = case
+    when ${quoteIdent(schema)}.ai_review_webhook_inbox.status in ('processed', 'ignored', 'failed') then 0
+    else ${quoteIdent(schema)}.ai_review_webhook_inbox.attempt_count
+  end,
   reason = excluded.reason,
   next_attempt_at = case
     when ${quoteIdent(schema)}.ai_review_webhook_inbox.status in ('processed', 'ignored')
@@ -195,6 +213,7 @@ on conflict (delivery_id) do update set
       then ${quoteIdent(schema)}.ai_review_webhook_inbox.status
     else 'received'
   end
+returning (normalized_event->'retryJobs')::text
 `,
     parameters: [
       stringParam("delivery_id", deliveryId),
@@ -335,8 +354,9 @@ function normalizeInboxEvent(event = {}) {
     command: event.command?.name
       ? {
           name: boundedString(event.command.name),
+          // Anything else after the command is free text and may be private.
           args: (Array.isArray(event.command.args) ? event.command.args : [])
-            .map((arg) => boundedString(arg, 200))
+            .filter((arg) => arg === "all" || REVIEW_KINDS.includes(arg))
             .slice(0, 16),
         }
       : null,

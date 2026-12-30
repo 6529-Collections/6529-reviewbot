@@ -245,9 +245,10 @@ async function handleGitHubWebhook(input) {
   assertGitHubWebhookSignature(input.settings.webhookSecret, input.rawBody, input.headers);
 
   const payload = parseWebhookJson(input.rawBody);
-  const normalizedEvent = normalizeGitHubWebhook(input.headers, payload);
+  let normalizedEvent = normalizeGitHubWebhook(input.headers, payload);
   if (input.webhookInbox && normalizedEvent.deliveryId) {
-    await input.webhookInbox.recordReceived(normalizedEvent);
+    const received = await input.webhookInbox.recordReceived(normalizedEvent);
+    normalizedEvent = { ...normalizedEvent, retryJobs: received?.retryJobs };
   }
 
   let result;
@@ -566,7 +567,8 @@ async function processNormalizedGitHubWebhook(normalizedEvent, input) {
   await recordRunClaimDispatchStatuses(
     input.updateRunClaimStatus,
     dispatchableJobs,
-    enqueueResult || {}
+    enqueueResult || {},
+    { isRetry: Boolean(normalizedEvent.retryJobs?.length) }
   );
   await recordJobEvents(
     input.recordJobEvent,
@@ -597,15 +599,16 @@ async function updateWebhookInboxFromResult(webhookInbox, event, result, options
   }
   const reason = webhookResultReason(result);
   if (shouldRetryWebhookResult(result)) {
+    const retryJobs = retryJobsFromWebhookResult(result);
     const maxAttempts = options.maxAttempts || webhookInbox.settings?.maxAttempts || 1;
     if (options.attemptCount && options.attemptCount >= maxAttempts) {
-      await webhookInbox.markFailed(deliveryId, reason || "Webhook retry attempts exhausted.");
+      await webhookInbox.markFailed(deliveryId, reason || "Webhook retry attempts exhausted.", { retryJobs });
       return { status: "failed" };
     }
     await webhookInbox.markRetryPending(
       deliveryId,
       reason || "Webhook processing should be retried.",
-      { retryJobs: retryJobsFromWebhookResult(result) }
+      { retryJobs }
     );
     return { status: "retry_pending" };
   }
@@ -810,7 +813,7 @@ async function recordRunClaimDispatchExceptionStatuses(updateRunClaimStatus, job
   );
 }
 
-async function recordRunClaimDispatchStatuses(updateRunClaimStatus, jobs, queueResult = {}) {
+async function recordRunClaimDispatchStatuses(updateRunClaimStatus, jobs, queueResult = {}, options = {}) {
   const updater = updateRunClaimStatus || defaultUpdateRunClaimStatus;
   const perJobResults = new Map();
   for (const result of queueResult.jobs || []) {
@@ -828,6 +831,10 @@ async function recordRunClaimDispatchStatuses(updateRunClaimStatus, jobs, queueR
     const status =
       result?.claimStatus || queueResult.claimStatus || (accepted ? "dispatching" : "dispatch_failed");
     await updater(job, status, {
+      // Warn mode dispatches a job even when it could not take the claim, so open a finished claim for
+      // its worker. An inbox retry must not: its first dispatch may have run after all.
+      reopenClaim:
+        status === "dispatching" && job.runControl.status === "warning" && !options.isRetry,
       metadata: {
         queueStatus: queueResult.status || "",
         queueReason: result?.reason || queueResult.reason || "",
@@ -835,6 +842,7 @@ async function recordRunClaimDispatchStatuses(updateRunClaimStatus, jobs, queueR
         workflow: result?.workflow || queueResult.workflow || "",
         workflowRepo: result?.workflowRepo || queueResult.workflowRepo || "",
         workflowRef: result?.workflowRef || queueResult.workflowRef || "",
+        dispatchRejected: Boolean(result?.rejected),
       },
     });
   }

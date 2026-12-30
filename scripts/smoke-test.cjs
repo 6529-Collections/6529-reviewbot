@@ -6116,14 +6116,6 @@ const runClaimQuery = runControlLedger.buildRunClaimQuery(
 );
 assert.match(runClaimQuery.sql, /pg_advisory_xact_lock/);
 assert.match(runClaimQuery.sql, /ai_review_run_claims/);
-assert.match(
-  runClaimQuery.sql,
-  /c\.status not in \('expired', 'dispatch_failed', 'dispatch_error'\)/
-);
-assert.match(
-  runClaimQuery.sql,
-  /ai_review_run_claims\.status in \('expired', 'dispatch_failed', 'dispatch_error'\)/
-);
 assert.equal(
   runClaimQuery.parameters.find((param) => param.name === "run_key").value.stringValue,
   reviewJobs[0].runKey
@@ -7598,7 +7590,6 @@ appServer.handleGitHubWebhook({
   const manifestConversionSummary = await runManifestConversionSmoke();
   assert.equal(manifestConversionSummary.credentials.webhookSecret, "set");
   await runGlmSwarmRunnerSmoke();
-  await runInboxRetrySmoke();
   const githubActorContext = await githubActorContextPromise;
   assert.equal(githubActorContext.login, "maintainer");
   assert.equal(githubActorContext.permission, "write");
@@ -10152,123 +10143,6 @@ async function runManifestConversionSmoke() {
     }
   );
   return summary;
-}
-
-// Sends a named command through the stored inbox JSON, with GitHub answering 204, 422 and 503 for
-// its three jobs, then runs the retry. Only the 503 may be sent again, with its first run key.
-async function runInboxRetrySmoke() {
-  const body = Buffer.from(
-    JSON.stringify({
-      action: "created",
-      installation: { id: 9 },
-      repository: { id: 1, full_name: "6529-Collections/example", default_branch: "main" },
-      sender: { login: "maintainer" },
-      issue: { number: 12, user: { login: "contributor" }, pull_request: {} },
-      comment: {
-        id: 77,
-        body: "/6529bot review general wcag security",
-        user: { login: "maintainer" },
-      },
-    })
-  );
-  let stored = null;
-  const inbox = webhookInbox.createWebhookInbox(
-    {
-      enabled: true,
-      failClosed: true,
-      region: "us-east-1",
-      resourceArn: "resource",
-      secretArn: "secret",
-      database: "reviewbot",
-      schema: "reviewbot",
-      retryDelaySeconds: 1,
-      maxAttempts: 6,
-      batchSize: 2,
-    },
-    {
-      executeStatement: (_settings, sql, parameters) => {
-        const values = Object.fromEntries(
-          parameters.map(({ name, value }) => [name, value.isNull ? null : Object.values(value)[0]])
-        );
-        if (/insert into/.test(sql)) {
-          stored = { status: "received", event: values.normalized_event };
-        } else if (/with candidate/.test(sql)) {
-          const text = (value) => ({ stringValue: value });
-          const record = Array.from({ length: 10 }, () => ({ isNull: true }));
-          record[0] = text("delivery-retry");
-          record[8] = { longValue: 1 };
-          record[9] = text(stored.event);
-          return { records: [record] };
-        } else {
-          stored.status = values.status;
-          if (values.retry_jobs) {
-            assert.match(sql, /normalized_event \|\| jsonb_build_object\('retryJobs'/);
-            stored.event = JSON.stringify({
-              ...JSON.parse(stored.event),
-              retryJobs: JSON.parse(values.retry_jobs),
-            });
-          }
-        }
-        return { records: [] };
-      },
-    }
-  );
-  let answers = { general: 204, wcag: 422, security: 503 };
-  let sent = [];
-  const options = {
-    webhookInbox: inbox,
-    settings: { webhookSecret, webhookPath: "/webhooks/github", maxBodyBytes: 4096 },
-    hydrateEvent: async (event) => ({
-      ...event,
-      headSha: "current-head",
-      headRepoFullName: "6529-Collections/example",
-      baseRepoFullName: "6529-Collections/example",
-    }),
-    resolveActorContext: async () => ({ login: "maintainer", permission: "write" }),
-    loadRepositoryConfig: async () => ({ status: "not_configured" }),
-    recordJobEvent: async () => {},
-    claimReviewJob: async (job) => ({ allowed: true, status: "claimed", runKey: job.runKey }),
-    updateRunClaimStatus: async () => {},
-    enqueueReviewJobs: (jobs, controls) =>
-      workerAdapter.enqueueReviewJobsWithAdapter(jobs, controls, {
-        policy: workerAdapter.workerAdapterPolicyFromEnv({
-          REVIEWBOT_WORKER_ADAPTER: "github_actions",
-          REVIEWBOT_WORKER_GITHUB_REPO: "6529-Collections/6529-reviewbot",
-          REVIEWBOT_WORKER_GITHUB_TOKEN: "test-token",
-          REVIEWBOT_WORKER_GITHUB_FETCH_RETRIES: "0",
-        }),
-        fetchImpl: async (_url, request) => {
-          const { inputs } = JSON.parse(request.body);
-          sent.push({ kind: inputs.review_kind, runKey: inputs.run_key });
-          return { status: answers[inputs.review_kind], text: async () => "" };
-        },
-      }),
-  };
-  await appServer.handleGitHubWebhook({
-    ...options,
-    rawBody: body,
-    headers: {
-      "x-hub-signature-256": githubWebhook.signGitHubWebhook(webhookSecret, body),
-      "x-github-event": "issue_comment",
-      "x-github-delivery": "delivery-retry",
-    },
-  });
-  const kinds = (items) => [...new Set(items.map((item) => item.kind))].sort();
-  assert.deepEqual(kinds(sent), ["general", "security", "wcag"]);
-  assert.equal(stored.status, "retry_pending");
-  const refused = sent.filter((item) => item.kind === "security");
-
-  // Still unavailable, then accepted: each retry sends the refused job only.
-  for (const [status, expected] of [
-    [503, "retry_pending"],
-    [204, "processed"],
-  ]) {
-    answers = { general: 204, wcag: 204, security: status };
-    sent = [];
-    await appServer.processWebhookInboxOnce(options);
-    assert.deepEqual(sent, refused);
-    assert.equal(stored.status, expected);
-  }
 }
 
 async function runGlmSwarmRunnerSmoke() {

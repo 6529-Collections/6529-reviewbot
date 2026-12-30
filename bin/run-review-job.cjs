@@ -26,22 +26,22 @@ function runJobWithClaimStatus(job, options = {}) {
   const updateClaim = options.updateWorkerRunClaim || updateWorkerRunClaim;
   const beginClaim = options.beginWorkerRunClaim || beginWorkerRunClaim;
   const workerOptions = options.workerOptions || workerOptionsFromEnv(env);
-  const begin = beginClaim(settings, job, {
-    worker: "run-review-job",
-    workflowRunId: env.GITHUB_RUN_ID || "",
-  });
+  // Every update carries the run id, so a re-run is recognized even when the first update failed.
+  const worker = { worker: "run-review-job", workflowRunId: env.GITHUB_RUN_ID || "" };
+  const begin = beginClaim(settings, job, worker);
   if (begin.duplicate) {
     return duplicateDispatchResult(job, begin);
   }
   if (begin.skipped || begin.error) {
-    updateClaim(settings, job, "running", {
-      worker: "run-review-job",
-    });
+    updateClaim(settings, job, "running", worker);
   }
   try {
-    const result = runJob(job, workerOptions);
+    const result = runJob(job, {
+      ...workerOptions,
+      env: { ...env, REVIEWBOT_RUN_CLAIM_HELD: "true" },
+    });
     updateClaim(settings, job, result.accepted ? "completed" : "failed", {
-      worker: "run-review-job",
+      ...worker,
       adapter: result.adapter || "",
       exitCode: result.exitCode,
       reason: result.reason || "",
@@ -49,7 +49,7 @@ function runJobWithClaimStatus(job, options = {}) {
     return result;
   } catch (error) {
     updateClaim(settings, job, "failed", {
-      worker: "run-review-job",
+      ...worker,
       reason: safeError(error),
     });
     throw error;

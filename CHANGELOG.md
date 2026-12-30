@@ -10,10 +10,10 @@ stabilized.
 
 - Fixed reviews lost after a failed dispatch
   ([#457](https://github.com/6529-Collections/6529-reviewbot/issues/457)).
-  `dispatch_failed` and `dispatch_error` claims no longer count as duplicates,
-  and the webhook inbox retries the jobs that GitHub refused for a temporary
-  reason, and only those. A retried comment command keeps its run key, and only
-  one worker can take a run claim before provider work starts.
+  A failed dispatch no longer counts as a duplicate, unless GitHub rejected it
+  with a 422. The webhook inbox retries only the jobs that failed for a temporary
+  reason, also when the same delivery arrives again. A retried comment command keeps its run key, and
+  only one worker can take a run claim before provider work starts.
 - Adopted the [Apache License, Version 2.0](LICENSE) and kept the
   [original MIT notice](licenses/MIT.txt) for material published under MIT.
 - Set `enabled: false` in this repository's `.github/6529bot.yml`, so only

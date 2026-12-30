@@ -19,11 +19,8 @@ const { safeErrorLine } = require("./diagnostics.cjs");
 const { normalizeLedgerMetadata } = require("./ledger-metadata.cjs");
 const { quoteIdent, usageLedgerSettingsFromEnv } = require("./usage-ledger.cjs");
 
-// The App saw no worker start, so the claim must not block a retry.
-const DISPATCH_FAILURE_STATUSES = ["dispatch_failed", "dispatch_error"];
-const RECLAIMABLE_STATUSES_SQL = sqlList(["expired", ...DISPATCH_FAILURE_STATUSES]);
 // No worker has taken the claim yet.
-const UNSTARTED_STATUSES = ["claimed", "dispatching", "expired", ...DISPATCH_FAILURE_STATUSES];
+const UNSTARTED_STATUSES = ["claimed", "dispatching", "expired", "dispatch_failed", "dispatch_error"];
 
 function runControlLedgerSettingsFromEnv(env = process.env) {
   const usageSettings = usageLedgerSettingsFromEnv(env);
@@ -121,7 +118,8 @@ function beginRunClaimWork(settings, job, options = {}) {
 
 // One worker per claim: a second dispatch of the same job finds it taken, even when the first
 // worker starts late. Starting renews the expiry, or a claim that expired in the queue would stay
-// open to every later worker. Re-running the same workflow run keeps its id and may continue.
+// open to every later worker. Re-running the same workflow run keeps its id and may continue. With
+// `rerunCompleted`, it may also repeat work that completed.
 function buildRunClaimWorkBegin(schema, job, options = {}) {
   assertClaimableJob(job);
   const claimTtlSeconds = positiveInteger(
@@ -129,6 +127,10 @@ function buildRunClaimWorkBegin(schema, job, options = {}) {
     "claimTtlSeconds"
   );
   const workflowRunId = String(options.metadata?.workflowRunId || "");
+  const sameRunSql = `(
+        cast(:workflow_run_id as text) <> ''
+        and metadata->>'workflowRunId' = cast(:workflow_run_id as text)
+      )`;
   return {
     sql: `
 with existing as (
@@ -149,15 +151,10 @@ updated as (
   where run_key = :run_key
     and (
       status in (${sqlList(UNSTARTED_STATUSES)})
+      or (status in ('running', 'failed') and expires_at < now())
       or (
-        status in ('running', 'failed')
-        and (
-          expires_at < now()
-          or (
-            cast(:workflow_run_id as text) <> ''
-            and metadata->>'workflowRunId' = cast(:workflow_run_id as text)
-          )
-        )
+        status in (${sqlList(["running", "failed", ...(options.rerunCompleted ? ["completed"] : [])])})
+        and ${sameRunSql}
       )
     )
   returning run_key
@@ -226,7 +223,7 @@ duplicate as (
   from ${schemaIdent}.ai_review_run_claims c, input i
   where i.dedupe_enabled
     and c.run_key = i.run_key
-    and c.status not in (${RECLAIMABLE_STATUSES_SQL})
+    and not ${reclaimableSql("c")}
     and (
       c.expires_at is null
       or c.expires_at > now()
@@ -320,7 +317,7 @@ inserted as (
     delivery_id = excluded.delivery_id,
     comment_id = excluded.comment_id,
     command_name = excluded.command_name
-  where ${schemaIdent}.ai_review_run_claims.status in (${RECLAIMABLE_STATUSES_SQL})
+  where ${reclaimableSql(`${schemaIdent}.ai_review_run_claims`)}
      or ${schemaIdent}.ai_review_run_claims.expires_at < now()
   returning run_key, job_id, status, created_at
 ),
@@ -470,6 +467,7 @@ function runClaimRecordToDecision(record, job, policy) {
 function buildRunClaimStatusUpdate(schema, job, status, options = {}) {
   assertClaimableJob(job);
   const normalizedStatus = claimStatus(status);
+  const dispatchStatus = UNSTARTED_STATUSES.includes(normalizedStatus);
   return {
     sql: `
 update ${quoteIdent(schema)}.ai_review_run_claims
@@ -482,18 +480,34 @@ set
   end,
   metadata = metadata || cast(:metadata as jsonb)
 where run_key = :run_key
-  and (not :dispatch_status or status not in ('running', 'completed', 'failed'))
+  and (
+    not :dispatch_status or status not in ('running', 'completed', 'failed')
+    or (:reopen_claim and status <> 'running')
+  )
 `,
     parameters: [
       stringParam("status", normalizedStatus),
       // A worker can start before the App records how the dispatch went. Its
       // status wins, so a retry or a second dispatch does not run the job twice.
-      boolParam("dispatch_status", UNSTARTED_STATUSES.includes(normalizedStatus)),
+      boolParam("dispatch_status", dispatchStatus),
+      boolParam("reopen_claim", Boolean(options.reopenClaim)),
       boolParam("terminal_status", isTerminalClaimStatus(normalizedStatus)),
       stringParam("metadata", JSON.stringify(safeMetadata(options.metadata))),
       stringParam("run_key", job.runKey),
     ],
   };
+}
+
+// The App saw no worker start, so these claims must not block a retry. A dispatch that GitHub
+// rejected with a 422 keeps its claim until it expires.
+function reclaimableSql(claim) {
+  return `(
+      ${claim}.status in ('expired', 'dispatch_error')
+      or (
+        ${claim}.status = 'dispatch_failed'
+        and coalesce(${claim}.metadata->>'dispatchRejected', '') <> 'true'
+      )
+    )`;
 }
 
 function sqlList(values) {

@@ -150,14 +150,21 @@ slots until the TTL.
 
 `dispatch_failed` and `dispatch_error` claims do not count as duplicates
 either, because the App saw no worker start. A retry can claim the same `runKey`
-again and dispatch it. The App's dispatch result does not replace a claim that
+again and dispatch it. The exception is a dispatch that GitHub rejected with a
+422. Its claim stores `dispatchRejected` and still blocks the `runKey` until it
+expires and the dedupe window ends. The App's dispatch result does not replace a claim that
 is already `running`, `completed` or `failed`: GitHub may have accepted a
-dispatch that the App saw fail, and that worker keeps its claim.
+dispatch that the App saw fail, and that worker keeps its claim. The exception
+is `warn` mode, which lets a duplicate run: an accepted duplicate dispatch opens
+a `completed` or `failed` claim again for its worker. It does not open a claim
+that is still `running`, and an inbox retry never opens one.
 
 The central review-job runner updates `running` before it calls the provider
 worker and then writes `completed` or `failed` when the worker returns. The
 GitHub Actions worker therefore needs the job `runKey` plus run-control ledger
-environment variables when durable claims are enabled.
+environment variables when durable claims are enabled. If the App uses a
+non-default `REVIEWBOT_RUN_CONTROL_LEDGER_CLAIM_TTL_SECONDS`, set the same value
+as a repository variable, because the worker renews the claim with it.
 
 ### Worker Duplicate-Dispatch Guard
 
@@ -175,10 +182,13 @@ posting a second review comment.
 
 Two cases may still take a `running` or `failed` claim: a re-run of the same
 GitHub Actions run, which keeps its run id, and any worker once the claim has
-expired. Manual workflow dispatches that mint a fresh
-`run_key` have no claim row and are unaffected. If the ledger is disabled or
-the claim lookup fails, the worker runs normally, keeping review availability
-ahead of duplicate protection.
+expired. A re-run of the same responsiveness workflow run may also take a
+`completed` claim, because a failing benchmark completes it. Manual workflow
+dispatches that mint a fresh `run_key` have no claim row and are unaffected. If
+the ledger is disabled or the claim lookup fails, the worker runs normally,
+keeping review availability ahead of duplicate protection. Without the ledger, a
+dispatch that timed out but that GitHub accepted can therefore run again when
+the webhook inbox retries it.
 
 Private 6529.io admin surfaces can read recent or stale claim rows through:
 
@@ -206,7 +216,12 @@ failures are not retried automatically.
 
 The delivery row stores which jobs may run again, in `retryJobs` inside
 `normalized_event`. A retry skips the delivery's other jobs, so accepted jobs
-and permanent rejections such as a 422 are not dispatched again.
+and permanent rejections such as a 422 are not dispatched again. A redelivery of
+the same delivery ID follows the list too, until the delivery is `processed` or
+`ignored`. After that, a redelivery starts over with all its jobs, and run
+claims are what stop duplicates. Redelivering a `processed`, `ignored` or
+`failed` delivery gives it new attempts. A retry is dropped if its review kind, provider or model is no longer
+configured when it runs.
 
 ## Durable Table
 

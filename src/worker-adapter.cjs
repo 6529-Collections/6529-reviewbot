@@ -298,6 +298,7 @@ async function dispatchReviewJobToGitHubActionsApi(job, options = {}) {
       dispatchMode: "api",
       statusCode: response.status,
       retryable: isRetryableGitHubStatus(response.status),
+      rejected: response.status === 422,
       reason:
         response.status === 204
           ? ""
