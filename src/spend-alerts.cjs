@@ -1,5 +1,7 @@
 "use strict";
 
+const { comparableScopeValue } = require("./budget-admission.cjs");
+
 const DEFAULT_BUDGET_WARNING_PERCENT = 80;
 const DEFAULT_BUDGET_CRITICAL_PERCENT = 100;
 const DEFAULT_SPIKE_WINDOW_HOURS = 24;
@@ -220,17 +222,19 @@ function eventMatchesScope(event, scopeType, scopeValue) {
   if (scopeType === "global" || scopeValue === "*") {
     return true;
   }
+  const matches = (value) =>
+    comparableScopeValue(scopeType, value) === comparableScopeValue(scopeType, scopeValue);
   if (scopeType === "org") {
-    return event.repoFullName.startsWith(`${scopeValue}/`);
+    return matches(event.repoFullName.split("/")[0]);
   }
   if (scopeType === "repo") {
-    return event.repoFullName === scopeValue;
+    return matches(event.repoFullName);
   }
   if (scopeType === "requestor") {
-    return event.requestor === scopeValue;
+    return matches(event.requestor);
   }
   if (scopeType === "pr") {
-    return `${event.repoFullName}#${event.prNumber || ""}` === scopeValue;
+    return matches(`${event.repoFullName}#${event.prNumber || ""}`);
   }
   if (scopeType === "provider") {
     return event.provider === scopeValue;

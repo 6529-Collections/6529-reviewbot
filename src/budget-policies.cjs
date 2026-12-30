@@ -1,7 +1,7 @@
 "use strict";
 
 const fs = require("fs");
-const { BUDGET_SCOPES } = require("./budget-admission.cjs");
+const { BUDGET_SCOPES, comparableScopeValue } = require("./budget-admission.cjs");
 const { stringParam } = require("./data-api.cjs");
 const { redactSensitiveText } = require("./diagnostics.cjs");
 const { REVIEW_KINDS } = require("./github-webhook.cjs");
@@ -31,7 +31,7 @@ function validateBudgetPolicyFile(document, source = "budget policy file") {
   const seen = new Set();
   const policies = document.policies.map((policy, index) => {
     const normalized = normalizeBudgetPolicy(policy, `${source} policies[${index}]`);
-    const key = `${normalized.scopeType}\0${normalized.scopeValue}`;
+    const key = `${normalized.scopeType}\0${comparableScopeValue(normalized.scopeType, normalized.scopeValue)}`;
     if (seen.has(key)) {
       throw new Error(`${source} contains a duplicate policy for ${normalized.scopeType}:${normalized.scopeValue}.`);
     }

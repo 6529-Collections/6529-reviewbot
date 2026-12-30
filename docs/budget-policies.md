@@ -97,6 +97,12 @@ npm run ledger:schema -- -- --apply
 It refreshes the managed constraint and normalizes the legacy `requester`
 spelling to `requestor`.
 
+`org`, `repo`, `requestor` and `pr` values match without regard to letter case,
+as on GitHub. `model` values must match exactly. A policy file cannot hold two
+rows that differ only in letter case. The table still keys rows by the exact
+spelling, so reuse the stored spelling when you change or disable a row.
+Otherwise both rows apply.
+
 Enabled policies must include at least one of `dailyUsd`, `weeklyUsd`, or
 `monthlyUsd`. Use `"enabled": false` to intentionally disable an existing row.
 

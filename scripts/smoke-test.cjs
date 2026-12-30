@@ -6736,10 +6736,101 @@ assert.equal(
 const spendQuery = budgetLedger.buildScopeSpendQuery("reviewbot", "requestor", "maintainer");
 assert.match(spendQuery.sql, /metadata->>'requestor'/);
 assert.equal(spendQuery.parameters[0].value.stringValue, "maintainer");
+for (const [scopeType, scopeValue] of [
+  ["org", "6529-Collections"],
+  ["repo", "6529-Collections/example"],
+  ["requestor", "Maintainer"],
+  ["pr", "6529-Collections/example#7"],
+]) {
+  const subject = {
+    org: "6529-Collections",
+    repo: "6529-Collections/example",
+    pr: "6529-Collections/example#7",
+    requestor: "Maintainer",
+    provider: "",
+    model: "",
+    reviewKinds: ["security"],
+  };
+  assert.match(
+    budgetLedger.buildScopeSpendQuery("reviewbot", scopeType, scopeValue).sql,
+    /where lower\(/
+  );
+  for (const spelling of [scopeValue, scopeValue.toLowerCase(), scopeValue.toUpperCase()]) {
+    const file = budgetPolicies.validateBudgetPolicyFile({
+      version: 1,
+      policies: [{ scopeType, scopeValue: spelling, dailyUsd: 5 }],
+    });
+    const policy = budgetPolicies.mergeBudgetPolicyRows(
+      budgetAdmission.budgetPolicyFromEnv({}),
+      file.policies
+    );
+    const snapshot = budgetAdmission.applyBudgetReservationsToSnapshot(
+      {
+        unavailable: false,
+        totals: { [`${scopeType}:${scopeValue}`]: { dailyUsd: 3 } },
+      },
+      { [`${scopeType}:${scopeValue}`]: 1.5 }
+    );
+    const evaluate = (estimatedCostUsd) =>
+      budgetAdmission.evaluateBudgetAdmission({
+        policy,
+        subject,
+        spendSnapshot: snapshot,
+        estimate: { estimatedCostUsd },
+      }).code;
+    assert.equal(evaluate(0.5), "within_budget", `${scopeType} ${spelling}`);
+    assert.equal(evaluate(1), "budget_exceeded", `${scopeType} ${spelling}`);
+  }
+  assert.throws(
+    () =>
+      budgetPolicies.validateBudgetPolicyFile({
+        version: 1,
+        policies: [
+          { scopeType, scopeValue, dailyUsd: 5 },
+          { scopeType, scopeValue: scopeValue.toUpperCase(), dailyUsd: 6 },
+        ],
+      }),
+    /duplicate policy/
+  );
+}
+const caseAlertEvent = {
+  repoFullName: "6529-Collections/example",
+  prNumber: 7,
+  requestor: "Maintainer",
+  model: "claude-opus-5-5",
+};
+for (const [scopeType, scopeValue, expected] of [
+  ["org", "6529-COLLECTIONS", true],
+  ["org", "6529", false],
+  ["repo", "6529-collections/Example", true],
+  ["requestor", "maintainer", true],
+  ["pr", "6529-collections/example#7", true],
+  ["pr", "6529-collections/example#8", false],
+  ["model", "Claude-Opus-5-5", false],
+]) {
+  assert.equal(
+    spendAlerts.eventMatchesScope(caseAlertEvent, scopeType, scopeValue),
+    expected,
+    `${scopeType} ${scopeValue}`
+  );
+}
+assert.deepEqual(
+  budgetAdmission.budgetPoliciesForSubject(
+    { ...budgetSubject, model: "claude-opus-5-5" },
+    {
+      explicitPolicies: [
+        { scopeType: "model", scopeValue: "Claude-Opus-5-5", dailyBudgetUsd: 1, enabled: true },
+        { scopeType: "org", scopeValue: "6529", dailyBudgetUsd: 1, enabled: true },
+      ],
+    }
+  ),
+  []
+);
 const budgetStatusQuery = budgetLedger.buildBudgetPolicyStatusQuery("reviewbot");
 assert.match(budgetStatusQuery.sql, /ai_review_budget_policies/);
 assert.match(budgetStatusQuery.sql, /ai_review_usage_events/);
 assert.match(budgetStatusQuery.sql, /coalesce\(u\.metadata->>'requestor', u\.pr_author\)/);
+assert.match(budgetStatusQuery.sql, /lower\(u\.repo_full_name\) = lower\(p\.scope_value\)/);
 assert.match(budgetStatusQuery.sql, /group by/);
 assert.deepEqual(budgetStatusQuery.parameters, []);
 const budgetStatusRecord = budgetLedger.budgetPolicyStatusRecordToPolicy([
