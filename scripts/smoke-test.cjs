@@ -6792,6 +6792,22 @@ for (const [scopeType, scopeValue] of [
       }),
     /duplicate policy/
   );
+  // One file can disable a stored spelling and set the cap under another, in either order.
+  const respelled = [
+    { scopeType, scopeValue: scopeValue.toLowerCase(), enabled: false },
+    { scopeType, scopeValue, dailyUsd: 5 },
+  ];
+  for (const policies of [respelled, [...respelled].reverse()]) {
+    assert.equal(budgetPolicies.validateBudgetPolicyFile({ version: 1, policies }).policies.length, 2);
+  }
+  assert.throws(
+    () =>
+      budgetPolicies.validateBudgetPolicyFile({
+        version: 1,
+        policies: [{ ...respelled[1], enabled: false }, respelled[1]],
+      }),
+    /duplicate policy/
+  );
 }
 const caseAlertEvent = {
   repoFullName: "6529-Collections/example",

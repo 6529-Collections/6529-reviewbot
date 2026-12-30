@@ -99,9 +99,11 @@ spelling to `requestor`.
 
 `org`, `repo`, `requestor` and `pr` values match without regard to letter case,
 as on GitHub. `model` values must match exactly. A policy file cannot hold two
-rows that differ only in letter case. The table still keys rows by the exact
-spelling, so reuse the stored spelling when you change or disable a row.
-Otherwise both rows apply.
+enabled rows that differ only in letter case. The table still keys rows by the
+exact spelling, so reuse the stored spelling when you change or disable a row.
+Otherwise both rows apply. To change a stored spelling, add the new row first
+and then disable the old one. Rows are applied one at a time in file order, so
+the cap stays on if the second row fails.
 
 Enabled policies must include at least one of `dailyUsd`, `weeklyUsd`, or
 `monthlyUsd`. Use `"enabled": false` to intentionally disable an existing row.

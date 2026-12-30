@@ -29,13 +29,20 @@ function validateBudgetPolicyFile(document, source = "budget policy file") {
     throw new Error(`${source} policies must be an array.`);
   }
   const seen = new Set();
+  const seenEnabled = new Set();
   const policies = document.policies.map((policy, index) => {
     const normalized = normalizeBudgetPolicy(policy, `${source} policies[${index}]`);
-    const key = `${normalized.scopeType}\0${comparableScopeValue(normalized.scopeType, normalized.scopeValue)}`;
-    if (seen.has(key)) {
-      throw new Error(`${source} contains a duplicate policy for ${normalized.scopeType}:${normalized.scopeValue}.`);
+    const { scopeType, scopeValue, enabled } = normalized;
+    const key = `${scopeType}\0${scopeValue}`;
+    // Two spellings of one name may appear together only to disable the stored row of one of them.
+    const enabledKey = `${scopeType}\0${comparableScopeValue(scopeType, scopeValue)}`;
+    if (seen.has(key) || (enabled && seenEnabled.has(enabledKey))) {
+      throw new Error(`${source} contains a duplicate policy for ${scopeType}:${scopeValue}.`);
     }
     seen.add(key);
+    if (enabled) {
+      seenEnabled.add(enabledKey);
+    }
     return normalized;
   });
   return {
