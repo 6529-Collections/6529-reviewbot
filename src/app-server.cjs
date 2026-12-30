@@ -503,8 +503,8 @@ async function processNormalizedGitHubWebhook(normalizedEvent, input) {
   const claimReviewJob = input.claimReviewJob || defaultClaimReviewJob;
   const runControlPolicy = input.runControlPolicy || runControlPolicyFromEnv();
   // Warn mode dispatches a job even when its claim is finished. Open that claim before the dispatch, or
-  // the worker would exit as a duplicate. A stored retry must not: its first dispatch may have run.
-  const mayReopenClaims = !normalizedEvent.retryJobs?.length;
+  // the worker would exit as a duplicate. An automatic retry must not: an earlier dispatch may have run.
+  const mayReopenClaims = !normalizedEvent.inboxPass && !normalizedEvent.retryJobs?.length;
   for (const job of admittedJobs) {
     const runControl = await claimReviewJob(job, {
       event: controlledEvent,
@@ -644,6 +644,7 @@ async function processWebhookInboxOnce(options = {}) {
     const event = {
       ...(delivery.event || {}),
       deliveryId: delivery.deliveryId || delivery.event?.deliveryId,
+      inboxPass: true,
     };
     try {
       const result = await processNormalizedGitHubWebhook(event, options);

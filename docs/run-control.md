@@ -157,8 +157,9 @@ is already `running`, `completed` or `failed`: GitHub may have accepted a
 dispatch that the App saw fail, and that worker keeps its claim. The exception
 is `warn` mode, which lets a duplicate run: the App opens a `completed` or
 `failed` claim again before it dispatches the duplicate. It does not open a claim
-that is still `running`, and a retry that follows a stored `retryJobs` list never
-opens one.
+that is still `running`. An automatic retry never opens one, because an earlier
+attempt may have started a worker, so the worker of such a duplicate may exit
+without a new review. Redeliver a `processed` delivery to run it again.
 
 The central review-job runner updates `running` before it calls the provider
 worker and then writes `completed` or `failed` when the worker returns. The
@@ -214,13 +215,15 @@ dispatch failed for a temporary reason: a network error, a timeout, or a 429,
 attempts the delivery becomes `failed`. Other rejections and `gh` CLI dispatch
 failures are not retried automatically.
 
-After a network error, a timeout, or a 500, 502 or 504 response, GitHub may still
-have accepted the dispatch. The inbox retries such a job only when the App took
-its run claim, and only while its `runKey` stays the same. If run control is off,
-the ledger is unavailable, or the PR head moved after a comment command, the job
-is not retried. If the review did not run, redeliver the delivery or comment
-again. A redelivery is a new request, so it does not need the same `runKey`. The
-worker must have the run-control ledger enabled too, or the claim does not stop a
+After a network error, a timeout, or a 500, 502 or 504 response, GitHub may
+still have accepted the dispatch. The App sends such a job again, in the same
+request or from the inbox, only when it holds the job's run claim, and only
+while its `runKey` stays the same. A connection that never opened is not such a
+case, because GitHub got no request. If run control is off, the ledger is
+unavailable, or the PR head moved after a comment command, the job is not
+retried. If the review did not run, redeliver the delivery or comment again. A
+redelivery is a new request, so it does not need the same `runKey`. The worker
+must have the run-control ledger enabled too, or the claim does not stop a
 second review.
 
 The delivery row stores which jobs may run again, in `retryJobs` inside

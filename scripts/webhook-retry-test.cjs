@@ -6,6 +6,7 @@
 // simulated. The process fails if it exits before every test has finished.
 
 const assert = require("assert");
+const net = require("net");
 const appServer = require("../src/app-server.cjs");
 const githubWebhook = require("../src/github-webhook.cjs");
 const { beginRunWork } = require("../src/responsiveness-review.cjs");
@@ -126,7 +127,7 @@ function createHarness(answers, decision = { allowed: true, status: "allowed" },
           REVIEWBOT_WORKER_ADAPTER: "github_actions",
           REVIEWBOT_WORKER_GITHUB_REPO: "6529-Collections/6529-reviewbot",
           REVIEWBOT_WORKER_GITHUB_TOKEN: "test-token",
-          REVIEWBOT_WORKER_GITHUB_FETCH_RETRIES: Array.isArray(answers.security) ? "1" : "0",
+          REVIEWBOT_WORKER_GITHUB_FETCH_RETRIES: String([answers.security].flat().length - 1),
           REVIEWBOT_WORKER_GITHUB_RETRY_BASE_DELAY_MS: "1",
         }),
         fetchImpl: async (_url, request) => {
@@ -138,6 +139,10 @@ function createHarness(answers, decision = { allowed: true, status: "allowed" },
           const status = Array.isArray(answer) ? answer[sentOfKind - 1] : answer;
           if (status === "timeout") {
             throw new Error("timed out");
+          }
+          if (/^[a-z]* ?[A-Z_]+$/.test(status)) {
+            const [code, syscall] = status.split(" ").reverse();
+            throw new TypeError("fetch failed", { cause: Object.assign(new Error(code), { code, syscall }) });
           }
           return { status, text: async () => "", headers: new Headers() };
         },
@@ -274,13 +279,14 @@ test("warn mode opens a finished claim before the dispatch, but never for a retr
     assert.deepEqual(kindsOf(state.sent), ["security"]);
     assert.deepEqual(opened(), []);
 
-    // A delivery that failed before its dispatch has no stored list, so its inbox pass opens the claim.
+    // Nor does the inbox pass of a delivery that failed before its list was stored: the App cannot know
+    // that nothing was sent.
     const early = createHarness(MIXED, decision);
     early.state.configError = new Error("config unavailable");
     await assert.rejects(early.deliver(), /config unavailable/);
     early.state.configError = null;
     await early.runInbox();
-    assert.equal(early.state.claims.filter((item) => item.reopenClaim).length, reopened ? 3 : 0);
+    assert.equal(early.state.claims.filter((item) => item.reopenClaim).length, 0);
   }
   for (const reopenClaim of [true, false]) {
     const { sql, parameters } = runControlLedger.buildRunClaimStatusUpdate("reviewbot", JOB, "claimed", {
@@ -319,11 +325,61 @@ test("a dispatch that GitHub may have accepted is retried only with a claim", as
     await deliver();
     assert.equal(state.row.status, "retry_pending");
   }
-  // A timeout followed by a 503 is still uncertain.
-  const { state, deliver } = createHarness({ ...MIXED, security: ["timeout", 503] }, unprotected[0]);
-  await deliver();
-  assert.equal(state.sent.filter((item) => item.kind === "security").length, 2);
-  assert.equal(state.row.status, "processed");
+});
+
+test("one delivery sends an uncertain dispatch again only with a claim", async () => {
+  const securitySends = async (answers, decision) => {
+    const { state, deliver } = createHarness({ ...MIXED, security: answers }, decision);
+    await deliver();
+    return state.sent.filter((item) => item.kind === "security");
+  };
+  // The second answer would be a 204, so a second send would start a second worker.
+  for (const uncertain of ["timeout", 500, 502, 504]) {
+    for (const decision of [
+      { allowed: true, status: "skipped", code: "run_control_off" },
+      { allowed: true, status: "warning", code: "run_control_snapshot_unavailable" },
+      { allowed: true, status: "warning", code: "duplicate_run" },
+    ]) {
+      assert.equal((await securitySends([uncertain, 204], decision)).length, 1);
+      // A later attempt that cannot connect says nothing about the first one.
+      assert.equal((await securitySends([uncertain, "connect ECONNREFUSED", 204], decision)).length, 1);
+      // A throttled attempt before it changes nothing.
+      assert.equal((await securitySends([503, uncertain, 204], decision)).length, 2);
+    }
+    const claimed = await securitySends([uncertain, 204], { allowed: true, status: "allowed" });
+    assert.equal(claimed.length, 2);
+    assert.equal(claimed[0].runKey, claimed[1].runKey);
+  }
+  // GitHub never got a request whose connection failed, but it may have got one that was cut off.
+  const off = { allowed: true, status: "skipped", code: "run_control_off" };
+  assert.equal((await securitySends(["read ECONNRESET", 204], off)).length, 1);
+  for (const throttled of [429, 503, "connect ECONNREFUSED", "connect ENETUNREACH", "getaddrinfo ENOTFOUND", "UND_ERR_CONNECT_TIMEOUT"]) {
+    assert.equal((await securitySends([throttled, 204], off)).length, 2);
+  }
+});
+
+test("a real connection that never opened is not an uncertain dispatch", async () => {
+  // Real errors, because Node reports a host with two addresses in another shape than one address.
+  const server = net.createServer();
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address();
+  await new Promise((resolve) => server.close(resolve));
+  for (const host of ["127.0.0.1", "localhost"]) {
+    const result = await workerAdapter.enqueueReviewJobsWithAdapter(
+      [{ ...JOB, provider: "p", model: "m", prNumber: 1, installationId: 9, repository: { fullName: "a/b" } }],
+      {},
+      {
+        policy: workerAdapter.workerAdapterPolicyFromEnv({
+          REVIEWBOT_WORKER_ADAPTER: "github_actions",
+          REVIEWBOT_WORKER_GITHUB_REPO: "a/b",
+          REVIEWBOT_WORKER_GITHUB_TOKEN: "test-token",
+          REVIEWBOT_WORKER_GITHUB_API_URL: `http://${host}:${port}`,
+          REVIEWBOT_WORKER_GITHUB_FETCH_RETRIES: "0",
+        }),
+      }
+    );
+    assert.deepEqual([result.jobs[0].retryable, result.jobs[0].uncertainRunKey], [true, ""], host);
+  }
 });
 
 test("a retry that lost its claim protection is not sent, but a redelivery is", async () => {
@@ -341,6 +397,12 @@ test("a retry that lost its claim protection is not sent, but a redelivery is", 
     assert.equal(state.row.status, "retry_pending");
     assert.deepEqual(kindsOf(await deliver()), ["general", "security"]);
   }
+  // A connection that is refused after a timeout does not make the timeout certain.
+  const refused = createHarness({ ...MIXED, security: ["timeout", "connect ECONNREFUSED"] });
+  await refused.deliver();
+  assert.equal(refused.state.sent.filter((item) => item.kind === "security").length, 2);
+  refused.state.decision = { allowed: true, status: "skipped", code: "run_control_off" };
+  assert.deepEqual(await refused.runInbox(), []);
 });
 
 test("a redelivery includes an uncertain dispatch that had no claim", async () => {
@@ -421,6 +483,43 @@ test("the review runner marks its claim as held and stores its run id every time
     }
   } finally {
     console.warn = warn;
+  }
+});
+
+test("only one worker can take a claim, even when the first one starts late", () => {
+  const flat = (sql) => sql.replace(/\s+/g, " ").trim();
+  const { sql } = runControlLedger.buildRunClaimWorkBegin("reviewbot", JOB);
+  const [, condition] = flat(sql).match(/where run_key = :run_key and (\(.*\)) returning run_key\b/);
+  assert.equal(
+    condition,
+    flat(`(
+      status in ('claimed', 'dispatching', 'expired', 'dispatch_failed', 'dispatch_error')
+      or (status in ('running', 'failed') and expires_at < now())
+      or (
+        status in ('running', 'failed')
+        and ( cast(:workflow_run_id as text) <> ''
+          and metadata->>'workflowRunId' = cast(:workflow_run_id as text) )
+      )
+    )`)
+  );
+  // The check and the change to "running" are one statement, and only its own result starts a worker.
+  assert.match(flat(sql), /updated as \( update .* set status = 'running'/);
+  assert.match(flat(sql), /exists \(select 1 from updated\) as started/);
+  for (const started of [true, false]) {
+    const settings = {
+      enabled: true,
+      region: "us-east-1",
+      resourceArn: "resource",
+      secretArn: "secret",
+      database: "reviewbot",
+      schema: "reviewbot",
+      claimTtlSeconds: 60,
+    };
+    const { duplicate } = runControlLedger.beginRunClaimWork(settings, JOB, {
+      metadata: { workflowRunId: "late-run" },
+      executeStatement: () => ({ records: [[{ stringValue: "running" }, { booleanValue: started }]] }),
+    });
+    assert.equal(duplicate, !started);
   }
 });
 

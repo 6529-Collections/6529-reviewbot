@@ -12,8 +12,8 @@ stabilized.
   ([#457](https://github.com/6529-Collections/6529-reviewbot/issues/457)).
   A failed dispatch no longer counts as a duplicate, unless GitHub rejected it
   with a 422. The webhook inbox retries only the jobs that failed for a temporary
-  reason, also when the same delivery arrives again. It retries a dispatch that
-  GitHub may have accepted only when the App holds its run claim, which prevents
+  reason, also when the same delivery arrives again. A dispatch that GitHub may
+  have accepted is sent again only when the App holds its run claim, which prevents
   a second review if the worker has the run-control ledger enabled too. A
   retried comment command keeps its run key, and only one worker can take a run
   claim before provider work starts.
