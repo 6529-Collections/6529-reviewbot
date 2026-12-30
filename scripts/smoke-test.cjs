@@ -2,6 +2,20 @@
 
 "use strict";
 
+// Some production retries use unref'ed timers. Keep Node alive until the last
+// assertion, and make an unfinished suite fail both test entry points.
+let smokeCompleted = false;
+process.once("exit", (code) => {
+  if (code === 0 && !smokeCompleted) {
+    console.error("smoke tests exited before completion");
+    process.exitCode = 1;
+  }
+});
+const smokeDeadline = setTimeout(() => {
+  console.error("smoke tests timed out before completion");
+  process.exit(1);
+}, 120_000);
+
 const assert = require("assert");
 const childProcess = require("child_process");
 const crypto = require("crypto");
@@ -4981,6 +4995,7 @@ const githubRepoConfigPromise = githubAppIntegration.loadRepositoryConfig(normal
     REVIEWBOT_REPOSITORY_CONFIG_SOURCE: "github",
   }),
 });
+let membershipFailureAttempts = 0;
 const githubMembershipFailurePromise = githubAppAuth.createGitHubAppIntegration({
   settings: githubAppSettings,
   fetchImpl: async (url, options = {}) => {
@@ -4997,6 +5012,7 @@ const githubMembershipFailurePromise = githubAppAuth.createGitHubAppIntegration(
       return { ok: true, status: 200, json: async () => ({ permission: "write" }) };
     }
     if (urlText.includes("/orgs/6529-Collections/members/maintainer")) {
+      membershipFailureAttempts += 1;
       return { ok: false, status: 500, json: async () => ({}) };
     }
     return { ok: false, status: 404, json: async () => ({}) };
@@ -7507,6 +7523,7 @@ appServer.handleGitHubWebhook({
   assert.equal(githubActorContext.permission, "write");
   assert.equal(githubActorContext.isOrgMember, true);
   const githubMembershipFailureContext = await githubMembershipFailurePromise;
+  assert.equal(membershipFailureAttempts, githubAppSettings.fetchRetries + 1);
   assert.equal(githubMembershipFailureContext.permission, "write");
   assert.equal(githubMembershipFailureContext.isOrgMember, false);
   assert.deepEqual(githubMembershipFailureContext.organizations, []);
@@ -7565,7 +7582,7 @@ appServer.handleGitHubWebhook({
     true
   );
   const usageApiRoutesResult = await usageApiRoutesCheck.checkUsageApiRoutes();
-  assert.equal(usageApiRoutesResult.routes, 10);
+  assert.equal(usageApiRoutesResult.routes, 11);
   const webhookReplayResult = await webhookReplayCheck.checkWebhookReplayContract();
   assert.equal(webhookReplayResult.replayCases, 3);
   const dogfoodTargetContractResult =
@@ -7833,7 +7850,7 @@ appServer.handleGitHubWebhook({
   );
   const releaseTagPlanContractResult =
     releaseTagPlanContractCheck.checkReleaseTagPlanContract();
-  assert.equal(releaseTagPlanContractResult.planCases, 11);
+  assert.equal(releaseTagPlanContractResult.planCases, 12);
   assert.equal(releaseTagPlanContractResult.docs, 6);
   assert.throws(
     () =>
@@ -8973,7 +8990,7 @@ appServer.handleGitHubWebhook({
     },
   });
   assert.equal(stdoutNotification.delivered, true);
-  assert.match(alertOutput, /6529-reviewbot/);
+  assert.equal(JSON.parse(alertOutput).source, "6529reviewbot");
   const slackWebhookFixture = [
     "https://hooks.slack.com/services",
     "T00000000",
@@ -9299,7 +9316,7 @@ appServer.handleGitHubWebhook({
   });
   assert.equal(commandWebhookResult.statusCode, 202);
   assert.equal(commandWebhookResult.body.event.headSha, "hydrated-command-head");
-  assert.equal(commandWebhookResult.body.event.headRefName, "hydrated-command-branch");
+  assert.equal(Object.hasOwn(commandWebhookResult.body.event, "headRefName"), false);
   assert.equal(commandJobs.length, 2);
   assert.equal(commandJobs.every((job) => job.headSha === "hydrated-command-head"), true);
   assert.equal(commandJobs.every((job) => job.headRefName === "hydrated-command-branch"), true);
@@ -9909,9 +9926,12 @@ appServer.handleGitHubWebhook({
   assert.equal(runControlDeniedResult.body.deniedJobs.length, 4);
   assert.equal(runControlDeniedQueued, false);
   console.log("smoke tests ok");
+  smokeCompleted = true;
 }).catch((error) => {
   console.error(error);
   process.exitCode = 1;
+}).finally(() => {
+  clearTimeout(smokeDeadline);
 });
 
 async function runManifestConversionSmoke() {
