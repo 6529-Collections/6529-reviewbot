@@ -19,6 +19,12 @@ const { safeErrorLine } = require("./diagnostics.cjs");
 const { normalizeLedgerMetadata } = require("./ledger-metadata.cjs");
 const { quoteIdent, usageLedgerSettingsFromEnv } = require("./usage-ledger.cjs");
 
+// The job never reached a worker, so its claim must not block a retry.
+const DISPATCH_FAILURE_STATUSES = ["dispatch_failed", "dispatch_error"];
+const RECLAIMABLE_STATUSES_SQL = ["expired", ...DISPATCH_FAILURE_STATUSES]
+  .map((status) => `'${status}'`)
+  .join(", ");
+
 function runControlLedgerSettingsFromEnv(env = process.env) {
   const usageSettings = usageLedgerSettingsFromEnv(env);
   return {
@@ -188,7 +194,7 @@ duplicate as (
   from ${schemaIdent}.ai_review_run_claims c, input i
   where i.dedupe_enabled
     and c.run_key = i.run_key
-    and c.status <> 'expired'
+    and c.status not in (${RECLAIMABLE_STATUSES_SQL})
     and (
       c.expires_at is null
       or c.expires_at > now()
@@ -282,7 +288,7 @@ inserted as (
     delivery_id = excluded.delivery_id,
     comment_id = excluded.comment_id,
     command_name = excluded.command_name
-  where ${schemaIdent}.ai_review_run_claims.status = 'expired'
+  where ${schemaIdent}.ai_review_run_claims.status in (${RECLAIMABLE_STATUSES_SQL})
      or ${schemaIdent}.ai_review_run_claims.expires_at < now()
   returning run_key, job_id, status, created_at
 ),
@@ -444,9 +450,13 @@ set
   end,
   metadata = metadata || cast(:metadata as jsonb)
 where run_key = :run_key
+  and (not :dispatch_failure or status not in ('running', 'completed'))
 `,
     parameters: [
       stringParam("status", normalizedStatus),
+      // GitHub can accept a dispatch that the App saw fail. If that worker has
+      // already started, keep its claim so a retry does not run the job twice.
+      boolParam("dispatch_failure", DISPATCH_FAILURE_STATUSES.includes(normalizedStatus)),
       boolParam("terminal_status", isTerminalClaimStatus(normalizedStatus)),
       stringParam("metadata", JSON.stringify(safeMetadata(options.metadata))),
       stringParam("run_key", job.runKey),

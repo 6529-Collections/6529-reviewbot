@@ -6060,6 +6060,14 @@ const runClaimQuery = runControlLedger.buildRunClaimQuery(
 );
 assert.match(runClaimQuery.sql, /pg_advisory_xact_lock/);
 assert.match(runClaimQuery.sql, /ai_review_run_claims/);
+assert.match(
+  runClaimQuery.sql,
+  /c\.status not in \('expired', 'dispatch_failed', 'dispatch_error'\)/
+);
+assert.match(
+  runClaimQuery.sql,
+  /ai_review_run_claims\.status in \('expired', 'dispatch_failed', 'dispatch_error'\)/
+);
 assert.equal(
   runClaimQuery.parameters.find((param) => param.name === "run_key").value.stringValue,
   reviewJobs[0].runKey
@@ -6071,6 +6079,25 @@ const runClaimUpdateQuery = runControlLedger.buildRunClaimStatusUpdate(
   { metadata: { queueReason: "closed", ignored: { nested: true } } }
 );
 assert.match(runClaimUpdateQuery.sql, /completed_at/);
+assert.match(
+  runClaimUpdateQuery.sql,
+  /not :dispatch_failure or status not in \('running', 'completed'\)/
+);
+for (const [status, dispatchFailure] of [
+  ["dispatch_failed", true],
+  ["dispatch_error", true],
+  ["dispatching", false],
+  ["running", false],
+  ["completed", false],
+  ["failed", false],
+]) {
+  assert.equal(
+    runControlLedger
+      .buildRunClaimStatusUpdate("reviewbot", reviewJobs[0], status)
+      .parameters.find((param) => param.name === "dispatch_failure").value.booleanValue,
+    dispatchFailure
+  );
+}
 assert.equal(
   runClaimUpdateQuery.parameters.find((param) => param.name === "status").value.stringValue,
   "dispatch_failed"
@@ -9481,6 +9508,69 @@ appServer.handleGitHubWebhook({
       },
     }),
     true
+  );
+  const dispatchResultFor = async (respond) => ({
+    body: {
+      enqueued: false,
+      event: { reason: "Pull request opened." },
+      queue: await workerAdapter.enqueueReviewJobsWithAdapter([forkReviewJob], {}, {
+        policy: {
+          ...workerAdapter.workerAdapterPolicyFromEnv({
+            REVIEWBOT_WORKER_ADAPTER: "github_actions",
+            REVIEWBOT_WORKER_GITHUB_REPO: "6529-Collections/6529-reviewbot",
+            REVIEWBOT_WORKER_GITHUB_TOKEN: "test-token",
+            REVIEWBOT_WORKER_GITHUB_FETCH_RETRIES: "0",
+          }),
+        },
+        fetchImpl: async () => respond(),
+      }),
+    },
+  });
+  const unavailableDispatch = await dispatchResultFor(() => ({
+    status: 503,
+    text: async () => "unavailable",
+  }));
+  assert.equal(webhookInbox.shouldRetryWebhookResult(unavailableDispatch), true);
+  assert.match(webhookInbox.webhookResultReason(unavailableDispatch), /dispatch failed: 503/);
+  const unreachableDispatch = await dispatchResultFor(() => {
+    throw new Error("socket hang up");
+  });
+  assert.equal(webhookInbox.shouldRetryWebhookResult(unreachableDispatch), true);
+  assert.match(webhookInbox.webhookResultReason(unreachableDispatch), /socket hang up/);
+  const rejectedDispatch = await dispatchResultFor(() => ({
+    status: 422,
+    text: async () => "bad ref",
+  }));
+  assert.equal(webhookInbox.shouldRetryWebhookResult(rejectedDispatch), false);
+  assert.equal(
+    webhookInbox.shouldRetryWebhookResult({
+      body: {
+        enqueued: true,
+        queue: { jobs: [{ accepted: true }, { accepted: false, retryable: true }] },
+      },
+    }),
+    false
+  );
+  inboxCalls.length = 0;
+  await appServer.updateWebhookInboxFromResult(
+    fakeWebhookInbox,
+    { deliveryId: "delivery-dispatch-503" },
+    unavailableDispatch
+  );
+  assert.deepEqual(
+    inboxCalls.map((call) => call.slice(0, 2)),
+    [["retry_pending", "delivery-dispatch-503"]]
+  );
+  inboxCalls.length = 0;
+  await appServer.updateWebhookInboxFromResult(
+    fakeWebhookInbox,
+    { deliveryId: "delivery-dispatch-503" },
+    unavailableDispatch,
+    { attemptCount: 6, maxAttempts: 6 }
+  );
+  assert.deepEqual(
+    inboxCalls.map((call) => call.slice(0, 2)),
+    [["failed", "delivery-dispatch-503"]]
   );
   const inboxProcessed = [];
   let inboxProcessorJobs = null;

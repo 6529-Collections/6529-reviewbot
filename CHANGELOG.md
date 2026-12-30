@@ -8,6 +8,11 @@ stabilized.
 
 ## Unreleased
 
+- Fixed reviews lost after a failed dispatch
+  ([#457](https://github.com/6529-Collections/6529-reviewbot/issues/457)).
+  `dispatch_failed` and `dispatch_error` claims no longer count as duplicates,
+  and the webhook inbox retries a delivery when no job was accepted because of
+  a temporary GitHub error.
 - Adopted the [Apache License, Version 2.0](LICENSE) and kept the
   [original MIT notice](licenses/MIT.txt) for material published under MIT.
 - Set `enabled: false` in this repository's `.github/6529bot.yml`, so only

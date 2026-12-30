@@ -297,6 +297,7 @@ async function dispatchReviewJobToGitHubActionsApi(job, options = {}) {
       adapter: "github_actions",
       dispatchMode: "api",
       statusCode: response.status,
+      retryable: isRetryableGitHubStatus(response.status),
       reason:
         response.status === 204
           ? ""
@@ -309,6 +310,7 @@ async function dispatchReviewJobToGitHubActionsApi(job, options = {}) {
     return workerResult(job, false, {
       adapter: "github_actions",
       dispatchMode: "api",
+      retryable: true,
       reason: safeError(error),
       workflow,
       workflowRepo: policy.githubRepo,

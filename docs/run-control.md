@@ -148,6 +148,12 @@ dispatch_error    Queue threw before returning a result.
 for concurrency purposes, so finished or failed jobs do not consume active
 slots until the TTL.
 
+`dispatch_failed` and `dispatch_error` claims do not count as duplicates
+either, because the job never reached a worker. A retry can claim the same
+`runKey` again and dispatch it. A dispatch failure does not replace a claim
+that is already `running` or `completed`: GitHub may have accepted a dispatch
+that the App saw fail, and that worker keeps its claim.
+
 The central review-job runner updates `running` before it calls the provider
 worker and then writes `completed` or `failed` when the worker returns. The
 GitHub Actions worker therefore needs the job `runKey` plus run-control ledger
@@ -188,6 +194,16 @@ Operators can inspect those rows with:
 ```text
 GET /api/admin/webhook-inbox/recent?status=active&limit=50
 ```
+
+The inbox also moves a delivery to `retry_pending` when no job was accepted and
+at least one GitHub Actions API dispatch failed for a temporary reason: a
+network error, a timeout, or a 429, 500, 502, 503 or 504 response. After
+`REVIEWBOT_WEBHOOK_INBOX_MAX_ATTEMPTS` attempts the delivery becomes `failed`.
+Other rejections, `gh` CLI dispatch failures, and deliveries where only some
+jobs were accepted are not retried automatically.
+
+If GitHub accepted a dispatch that the App saw fail, and its worker has not
+started when the retry runs, the same job can run twice.
 
 ## Durable Table
 

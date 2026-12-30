@@ -337,14 +337,29 @@ function shouldRetryWebhookResult(result = {}) {
   if (event.retryable) {
     return true;
   }
+  if (temporaryDispatchFailure(body)) {
+    return true;
+  }
   const deniedJobs = body.deniedJobs || [];
   return deniedJobs.some(
     (job) => job?.runControl?.code === "concurrency_limit_exceeded"
   );
 }
 
+// Only when no job was accepted: a retry sends the whole delivery again.
+function temporaryDispatchFailure(body = {}) {
+  if (body.enqueued) {
+    return null;
+  }
+  return (body.queue?.jobs || []).find((job) => !job.accepted && job.retryable) || null;
+}
+
 function webhookResultReason(result = {}) {
   const body = result.body || {};
+  const dispatchFailure = temporaryDispatchFailure(body);
+  if (dispatchFailure?.reason) {
+    return dispatchFailure.reason;
+  }
   if (body.event?.reason) {
     return body.event.reason;
   }
