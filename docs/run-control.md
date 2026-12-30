@@ -167,9 +167,11 @@ start more than one worker run for the same job and run key. When the
 run-control ledger is enabled, the generic and responsiveness runners move the
 job's claim to `running` and check the prior claim state in one atomic
 statement, before any provider call. Only one worker can take a claim, even
-when the first one starts late. Another worker that finds the claim `running`,
-`completed` or `failed` treats itself as a duplicate dispatch and exits
-successfully without calling the provider or posting a second review comment.
+when the first one starts late. Starting also renews the claim's expiry, so a
+claim that expired while its job was queued still admits only one. Another
+worker that finds the claim `running`, `completed` or `failed` treats itself as
+a duplicate dispatch and exits successfully without calling the provider or
+posting a second review comment.
 
 Two cases may still take a `running` or `failed` claim: a re-run of the same
 GitHub Actions run, which keeps its run id, and any worker once the claim has

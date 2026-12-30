@@ -6229,6 +6229,15 @@ assert.match(
   /status in \('claimed', 'dispatching', 'expired', 'dispatch_failed', 'dispatch_error'\)/
 );
 assert.match(beganRunClaim.sql, /metadata->>'workflowRunId' = cast\(:workflow_run_id as text\)/);
+// Starting renews the expiry, so a claim that expired in the queue admits one late worker.
+assert.match(
+  beganRunClaim.sql,
+  /expires_at = greatest\(\s*expires_at,\s*now\(\) \+ make_interval\(secs => cast\(:claim_ttl_seconds as integer\)\)/
+);
+assert.equal(
+  beganRunClaim.parameters.find((param) => param.name === "claim_ttl_seconds").value.longValue,
+  runControlLedgerSettings.claimTtlSeconds || 60 * 60
+);
 const startedBeginResult = runControlLedger.beginRunClaimWork(
   runControlLedgerSettings,
   reviewJobs[0],

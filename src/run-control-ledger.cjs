@@ -98,7 +98,10 @@ function beginRunClaimWork(settings, job, options = {}) {
   }
   try {
     assertDataApiSettings(settings, "Run-control ledger");
-    const query = buildRunClaimWorkBegin(settings.schema, job, options);
+    const query = buildRunClaimWorkBegin(settings.schema, job, {
+      claimTtlSeconds: settings.claimTtlSeconds,
+      ...options,
+    });
     const execute = options.executeStatement || executeStatement;
     const response = execute(settings, query.sql, query.parameters, {
       tempPrefix: "6529-run-control-begin-",
@@ -117,9 +120,14 @@ function beginRunClaimWork(settings, job, options = {}) {
 }
 
 // One worker per claim: a second dispatch of the same job finds it taken, even when the first
-// worker starts late. Re-running the same workflow run keeps its id and may continue.
+// worker starts late. Starting renews the expiry, or a claim that expired in the queue would stay
+// open to every later worker. Re-running the same workflow run keeps its id and may continue.
 function buildRunClaimWorkBegin(schema, job, options = {}) {
   assertClaimableJob(job);
+  const claimTtlSeconds = positiveInteger(
+    options.claimTtlSeconds || 60 * 60,
+    "claimTtlSeconds"
+  );
   const workflowRunId = String(options.metadata?.workflowRunId || "");
   return {
     sql: `
@@ -133,6 +141,10 @@ updated as (
   set
     status = 'running',
     updated_at = now(),
+    expires_at = greatest(
+      expires_at,
+      now() + make_interval(secs => cast(:claim_ttl_seconds as integer))
+    ),
     metadata = metadata || cast(:metadata as jsonb)
   where run_key = :run_key
     and (
@@ -156,6 +168,7 @@ from existing
     parameters: [
       stringParam("run_key", job.runKey),
       stringParam("workflow_run_id", workflowRunId),
+      longParam("claim_ttl_seconds", claimTtlSeconds),
       stringParam(
         "metadata",
         JSON.stringify(safeMetadata({ ...options.metadata, workflowRunId }))
