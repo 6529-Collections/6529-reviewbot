@@ -72,6 +72,7 @@ function evaluateBudgetAdmission(input) {
         exceeded.push({
           scopeType: budget.scopeType,
           scopeValue: budget.scopeValue,
+          ...(budget.policyScopeValue ? { policyScopeValue: budget.policyScopeValue } : {}),
           period,
           currentUsd,
           estimatedUsd: estimatedForScope,
@@ -167,6 +168,8 @@ function budgetPoliciesForSubject(subject, policy) {
     policies.push({
       scopeType: explicit.scopeType,
       scopeValue,
+      // The spelling to use when changing or disabling this policy.
+      policyScopeValue: explicit.scopeValue,
       dailyBudgetUsd: nullableNumber(explicit.dailyBudgetUsd),
       weeklyBudgetUsd: nullableNumber(explicit.weeklyBudgetUsd),
       monthlyBudgetUsd: nullableNumber(explicit.monthlyBudgetUsd),

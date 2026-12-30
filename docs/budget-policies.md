@@ -101,9 +101,25 @@ spelling to `requestor`.
 as on GitHub. `model` values must match exactly. A policy file cannot hold two
 enabled rows that differ only in letter case. The table still keys rows by the
 exact spelling, so reuse the stored spelling when you change or disable a row.
-Otherwise both rows apply. To change a stored spelling, add the new row first
-and then disable the old one. Rows are applied one at a time in file order, so
-the cap stays on if the second row fails.
+Otherwise both rows apply. To change a stored spelling, enable the new row and
+disable the old one in the same file. Enabled rows are written before disabled
+ones, whatever their order in the file, so a cap stays on if a write fails.
+When a stored or configured cap is exceeded, `policyScopeValue` in the budget
+decision gives its exact spelling.
+
+Rows stored before this matching existed can start to apply. List the enabled
+names and compare them with GitHub before you deploy. Check
+`budget.explicitPolicies` in target repository configs too:
+
+```sql
+select scope_type, scope_value, daily_budget_usd, weekly_budget_usd, monthly_budget_usd
+from reviewbot.ai_review_budget_policies
+where enabled and scope_type in ('org', 'repo', 'requestor', 'pr')
+order by scope_type, lower(scope_value);
+```
+
+The ledger schema has two indexes for this matching. Building them blocks usage
+writes for a moment, so apply the schema when few reviews are running.
 
 Enabled policies must include at least one of `dailyUsd`, `weeklyUsd`, or
 `monthlyUsd`. Use `"enabled": false` to intentionally disable an existing row.

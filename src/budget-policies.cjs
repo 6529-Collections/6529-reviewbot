@@ -90,7 +90,10 @@ function normalizeBudgetPolicy(policy, source) {
 function budgetPolicyStatements(schema, document) {
   const schemaIdent = quoteIdent(schema);
   const policyFile = validateBudgetPolicyFile(document);
-  return policyFile.policies.map((policy) => ({
+  // Rows are written one at a time. Writing enabled rows first means that a failure while one spelling
+  // replaces another cannot leave the scope without a cap.
+  const policies = [...policyFile.policies].sort((a, b) => Number(b.enabled) - Number(a.enabled));
+  return policies.map((policy) => ({
     name: `upsert_budget_${policy.scopeType}_${safeName(policy.scopeValue)}`,
     sql: `
 insert into ${schemaIdent}.ai_review_budget_policies (

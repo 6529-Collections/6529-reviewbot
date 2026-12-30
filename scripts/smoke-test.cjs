@@ -6777,9 +6777,12 @@ for (const [scopeType, scopeValue] of [
         subject,
         spendSnapshot: snapshot,
         estimate: { estimatedCostUsd },
-      }).code;
-    assert.equal(evaluate(0.5), "within_budget", `${scopeType} ${spelling}`);
-    assert.equal(evaluate(1), "budget_exceeded", `${scopeType} ${spelling}`);
+      });
+    assert.equal(evaluate(0.5).code, "within_budget", `${scopeType} ${spelling}`);
+    const denied = evaluate(1);
+    assert.equal(denied.code, "budget_exceeded", `${scopeType} ${spelling}`);
+    // The denial names the policy as it was written, so an operator changes the right row.
+    assert.equal(denied.exceeded[0].policyScopeValue, spelling);
   }
   assert.throws(
     () =>
@@ -6797,9 +6800,41 @@ for (const [scopeType, scopeValue] of [
     { scopeType, scopeValue: scopeValue.toLowerCase(), enabled: false },
     { scopeType, scopeValue, dailyUsd: 5 },
   ];
+  const respellSettings = {
+    region: "us-east-1",
+    resourceArn: "resource",
+    secretArn: "secret",
+    database: "reviewbot",
+    schema: "reviewbot",
+  };
   for (const policies of [respelled, [...respelled].reverse()]) {
-    assert.equal(budgetPolicies.validateBudgetPolicyFile({ version: 1, policies }).policies.length, 2);
+    // The second write fails. A cap must survive, whichever row the file lists first.
+    const stored = new Map([[scopeValue.toLowerCase(), true]]);
+    let writes = 0;
+    assert.throws(
+      () =>
+        budgetPolicies.applyBudgetPolicies(respellSettings, { version: 1, policies }, {
+          executeStatement: (_settings, _sql, parameters) => {
+            writes += 1;
+            if (writes === 2) {
+              throw new Error("second write failed");
+            }
+            const value = (name) =>
+              Object.values(parameters.find((param) => param.name === name).value)[0];
+            stored.set(value("scope_value"), value("enabled"));
+          },
+        }),
+      /second write failed/
+    );
+    assert.deepEqual([...stored], [[scopeValue.toLowerCase(), true], [scopeValue, true]]);
   }
+  // A row can still be disabled on its own.
+  assert.deepEqual(
+    budgetPolicies
+      .budgetPolicyStatements("reviewbot", { version: 1, policies: [respelled[0]] })
+      .map(({ parameters }) => parameters.find((param) => param.name === "enabled").value.booleanValue),
+    [false]
+  );
   assert.throws(
     () =>
       budgetPolicies.validateBudgetPolicyFile({
@@ -6842,6 +6877,15 @@ assert.deepEqual(
   ),
   []
 );
+// The spend queries compare lower-case names, so the indexes must use the same expressions.
+const budgetSchemaSql = ledgerSchema.ledgerSchemaStatements("reviewbot").map(({ sql }) => sql).join("\n");
+for (const [scopeType, expression] of [
+  ["repo", "lower(repo_full_name)"],
+  ["requestor", "lower(coalesce(metadata->>'requestor', pr_author))"],
+]) {
+  assert(budgetLedger.buildScopeSpendQuery("reviewbot", scopeType, "x").sql.includes(`${expression} =`));
+  assert.match(budgetSchemaSql, new RegExp(`usage_events \\(+${expression.replace(/[()>|*]/g, "\\$&")}`));
+}
 const budgetStatusQuery = budgetLedger.buildBudgetPolicyStatusQuery("reviewbot");
 assert.match(budgetStatusQuery.sql, /ai_review_budget_policies/);
 assert.match(budgetStatusQuery.sql, /ai_review_usage_events/);
