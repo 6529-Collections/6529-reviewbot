@@ -1,7 +1,7 @@
 "use strict";
 
 const fs = require("fs");
-const { BUDGET_SCOPES } = require("./budget-admission.cjs");
+const { BUDGET_SCOPES, comparableScopeValue } = require("./budget-admission.cjs");
 const { stringParam } = require("./data-api.cjs");
 const { redactSensitiveText } = require("./diagnostics.cjs");
 const { REVIEW_KINDS } = require("./github-webhook.cjs");
@@ -29,13 +29,20 @@ function validateBudgetPolicyFile(document, source = "budget policy file") {
     throw new Error(`${source} policies must be an array.`);
   }
   const seen = new Set();
+  const seenEnabled = new Set();
   const policies = document.policies.map((policy, index) => {
     const normalized = normalizeBudgetPolicy(policy, `${source} policies[${index}]`);
-    const key = `${normalized.scopeType}\0${normalized.scopeValue}`;
-    if (seen.has(key)) {
-      throw new Error(`${source} contains a duplicate policy for ${normalized.scopeType}:${normalized.scopeValue}.`);
+    const { scopeType, scopeValue, enabled } = normalized;
+    const key = `${scopeType}\0${scopeValue}`;
+    // Two spellings of one name may appear together only to disable the stored row of one of them.
+    const enabledKey = `${scopeType}\0${comparableScopeValue(scopeType, scopeValue)}`;
+    if (seen.has(key) || (enabled && seenEnabled.has(enabledKey))) {
+      throw new Error(`${source} contains a duplicate policy for ${scopeType}:${scopeValue}.`);
     }
     seen.add(key);
+    if (enabled) {
+      seenEnabled.add(enabledKey);
+    }
     return normalized;
   });
   return {
@@ -83,7 +90,10 @@ function normalizeBudgetPolicy(policy, source) {
 function budgetPolicyStatements(schema, document) {
   const schemaIdent = quoteIdent(schema);
   const policyFile = validateBudgetPolicyFile(document);
-  return policyFile.policies.map((policy) => ({
+  // Rows are written one at a time. Writing enabled rows first means that a failure while one spelling
+  // replaces another cannot leave the scope without a cap.
+  const policies = [...policyFile.policies].sort((a, b) => Number(b.enabled) - Number(a.enabled));
+  return policies.map((policy) => ({
     name: `upsert_budget_${policy.scopeType}_${safeName(policy.scopeValue)}`,
     sql: `
 insert into ${schemaIdent}.ai_review_budget_policies (

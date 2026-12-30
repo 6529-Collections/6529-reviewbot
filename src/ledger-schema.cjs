@@ -228,6 +228,18 @@ create index if not exists ai_review_usage_events_requestor_created_idx
   on ${schemaIdent}.ai_review_usage_events ((coalesce(metadata->>'requestor', pr_author)), created_at desc)`,
     },
     {
+      name: "index_usage_lower_repo_pr_created",
+      sql: `
+create index if not exists ai_review_usage_events_lower_repo_pr_created_idx
+  on ${schemaIdent}.ai_review_usage_events (lower(repo_full_name), pr_number, created_at desc)`,
+    },
+    {
+      name: "index_usage_lower_requestor_created",
+      sql: `
+create index if not exists ai_review_usage_events_lower_requestor_created_idx
+  on ${schemaIdent}.ai_review_usage_events ((lower(coalesce(metadata->>'requestor', pr_author))), created_at desc)`,
+    },
+    {
       name: "index_usage_provider_model_created",
       sql: `
 create index if not exists ai_review_usage_events_provider_model_created_idx

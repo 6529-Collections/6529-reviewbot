@@ -8,6 +8,14 @@ stabilized.
 
 ## Unreleased
 
+- Fixed budget caps that were ignored when an organization, repository,
+  requestor or PR name used different letter case than GitHub
+  ([#460](https://github.com/6529-Collections/6529-reviewbot/issues/460)).
+  Admission, spend totals, budget status and budget alerts now match these
+  names without regard to case. Check stored rows and target repository
+  configs before you deploy: a cap that never applied because of its spelling
+  starts to apply. Run the ledger schema again to add the two indexes that these
+  queries use.
 - Adopted the [Apache License, Version 2.0](LICENSE) and kept the
   [original MIT notice](licenses/MIT.txt) for material published under MIT.
 - Set `enabled: false` in this repository's `.github/6529bot.yml`, so only

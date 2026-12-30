@@ -1,6 +1,8 @@
 "use strict";
 
 const BUDGET_SCOPES = ["global", "org", "repo", "requestor", "pr", "provider", "model", "review_kind"];
+// GitHub treats these names as case-insensitive. Model ids stay exact.
+const CASE_INSENSITIVE_BUDGET_SCOPES = ["org", "repo", "requestor", "pr"];
 
 function budgetPolicyFromEnv(env = process.env) {
   return {
@@ -70,6 +72,7 @@ function evaluateBudgetAdmission(input) {
         exceeded.push({
           scopeType: budget.scopeType,
           scopeValue: budget.scopeValue,
+          ...(budget.policyScopeValue ? { policyScopeValue: budget.policyScopeValue } : {}),
           period,
           currentUsd,
           estimatedUsd: estimatedForScope,
@@ -154,13 +157,19 @@ function budgetPoliciesForSubject(subject, policy) {
     if (!explicit.enabled) {
       continue;
     }
-    const scopeValue = explicit.scopeValue === "*" ? scopeValueForSubject(subject, explicit.scopeType) || "*" : explicit.scopeValue;
+    // Use the subject's spelling, so spend totals and reservations share one key.
+    const scopeValue =
+      explicit.scopeValue === "*" || CASE_INSENSITIVE_BUDGET_SCOPES.includes(explicit.scopeType)
+        ? scopeValueForSubject(subject, explicit.scopeType) || "*"
+        : explicit.scopeValue;
     if (!scopeValueMatchesSubject(subject, explicit.scopeType, explicit.scopeValue)) {
       continue;
     }
     policies.push({
       scopeType: explicit.scopeType,
       scopeValue,
+      // The spelling to use when changing or disabling this policy.
+      policyScopeValue: explicit.scopeValue,
       dailyBudgetUsd: nullableNumber(explicit.dailyBudgetUsd),
       weeklyBudgetUsd: nullableNumber(explicit.weeklyBudgetUsd),
       monthlyBudgetUsd: nullableNumber(explicit.monthlyBudgetUsd),
@@ -190,7 +199,15 @@ function scopeValueMatchesSubject(subject, scopeType, scopeValue) {
   if (scopeType === "review_kind") {
     return subject.reviewKinds.includes(scopeValue);
   }
-  return scopeValueForSubject(subject, scopeType) === scopeValue;
+  return (
+    comparableScopeValue(scopeType, scopeValueForSubject(subject, scopeType)) ===
+    comparableScopeValue(scopeType, scopeValue)
+  );
+}
+
+function comparableScopeValue(scopeType, scopeValue) {
+  const text = String(scopeValue || "");
+  return CASE_INSENSITIVE_BUDGET_SCOPES.includes(scopeType) ? text.toLowerCase() : text;
 }
 
 function estimateCostUsd(estimate, subject, policy) {
@@ -361,6 +378,7 @@ module.exports = {
   budgetPoliciesForSubject,
   budgetScopeKey,
   budgetSubjectFromEvent,
+  comparableScopeValue,
   evaluateBudgetAdmission,
   estimateCostUsd,
   mergeBudgetReservations,

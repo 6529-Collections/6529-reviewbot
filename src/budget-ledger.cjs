@@ -115,10 +115,10 @@ left join ${schemaIdent}.ai_review_usage_events u
   on u.created_at >= least(date_trunc('week', now()), date_trunc('month', now()))
  and (
    p.scope_type = 'global'
-   or (p.scope_type = 'org' and u.repo_full_name like p.scope_value || '/%')
-   or (p.scope_type = 'repo' and u.repo_full_name = p.scope_value)
-   or (p.scope_type = 'requestor' and coalesce(u.metadata->>'requestor', u.pr_author) = p.scope_value)
-   or (p.scope_type = 'pr' and u.repo_full_name = split_part(p.scope_value, '#', 1) and u.pr_number::text = split_part(p.scope_value, '#', 2))
+   or (p.scope_type = 'org' and lower(u.repo_full_name) like lower(p.scope_value) || '/%')
+   or (p.scope_type = 'repo' and lower(u.repo_full_name) = lower(p.scope_value))
+   or (p.scope_type = 'requestor' and lower(coalesce(u.metadata->>'requestor', u.pr_author)) = lower(p.scope_value))
+   or (p.scope_type = 'pr' and lower(u.repo_full_name) = lower(split_part(p.scope_value, '#', 1)) and u.pr_number::text = split_part(p.scope_value, '#', 2))
    or (p.scope_type = 'provider' and u.provider = p.scope_value)
    or (p.scope_type = 'model' and u.model = p.scope_value)
    or (p.scope_type = 'review_kind' and (p.scope_value = '*' or u.review_kind = p.scope_value))
@@ -158,19 +158,19 @@ function scopeWhere(scopeType, scopeValue) {
   }
   if (scopeType === "org") {
     return {
-      sql: "repo_full_name like :org_prefix",
+      sql: "lower(repo_full_name) like lower(:org_prefix)",
       parameters: [stringParam("org_prefix", `${scopeValue}/%`)],
     };
   }
   if (scopeType === "repo") {
     return {
-      sql: "repo_full_name = :scope_value",
+      sql: "lower(repo_full_name) = lower(:scope_value)",
       parameters: [stringParam("scope_value", scopeValue)],
     };
   }
   if (scopeType === "requestor") {
     return {
-      sql: "coalesce(metadata->>'requestor', pr_author) = :scope_value",
+      sql: "lower(coalesce(metadata->>'requestor', pr_author)) = lower(:scope_value)",
       parameters: [stringParam("scope_value", scopeValue)],
     };
   }
@@ -180,7 +180,7 @@ function scopeWhere(scopeType, scopeValue) {
       return { sql: "false", parameters: [] };
     }
     return {
-      sql: "repo_full_name = :repo_full_name and pr_number = :pr_number",
+      sql: "lower(repo_full_name) = lower(:repo_full_name) and pr_number = :pr_number",
       parameters: [stringParam("repo_full_name", match[1]), longParam("pr_number", Number(match[2]))],
     };
   }
