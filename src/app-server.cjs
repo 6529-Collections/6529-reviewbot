@@ -64,7 +64,9 @@ const {
 } = require("./job-ledger.cjs");
 const {
   filterRetryJobs,
+  isUncertainRetry,
   retryJobsFromWebhookResult,
+  unretriedDispatchReason,
   shouldRetryWebhookResult,
   webhookResultReason,
 } = require("./webhook-inbox.cjs");
@@ -500,6 +502,9 @@ async function processNormalizedGitHubWebhook(normalizedEvent, input) {
   const dispatchableJobs = [];
   const claimReviewJob = input.claimReviewJob || defaultClaimReviewJob;
   const runControlPolicy = input.runControlPolicy || runControlPolicyFromEnv();
+  // Warn mode dispatches a job even when its claim is finished. Open that claim before the dispatch, or
+  // the worker would exit as a duplicate. A stored retry must not: its first dispatch may have run.
+  const mayReopenClaims = !normalizedEvent.retryJobs?.length;
   for (const job of admittedJobs) {
     const runControl = await claimReviewJob(job, {
       event: controlledEvent,
@@ -512,7 +517,14 @@ async function processNormalizedGitHubWebhook(normalizedEvent, input) {
     });
     const controlledJob = attachRunControlToReviewJob(job, runControl);
     runControlledJobs.push(controlledJob);
-    if (runControl?.allowed) {
+    if (mayReopenClaims && runControl?.status === "warning") {
+      const updateRunClaimStatus = input.updateRunClaimStatus || defaultUpdateRunClaimStatus;
+      await updateRunClaimStatus(controlledJob, "claimed", { reopenClaim: true });
+    }
+    // Only a claim stops the second worker of a dispatch that GitHub may have accepted.
+    const unprotected =
+      runControl?.status !== "allowed" && isUncertainRetry(job, normalizedEvent.retryJobs);
+    if (runControl?.allowed && !unprotected) {
       dispatchableJobs.push(controlledJob);
     } else {
       runControlDeniedJobs.push(controlledJob);
@@ -567,8 +579,7 @@ async function processNormalizedGitHubWebhook(normalizedEvent, input) {
   await recordRunClaimDispatchStatuses(
     input.updateRunClaimStatus,
     dispatchableJobs,
-    enqueueResult || {},
-    { isRetry: Boolean(normalizedEvent.retryJobs?.length) }
+    enqueueResult || {}
   );
   await recordJobEvents(
     input.recordJobEvent,
@@ -599,7 +610,7 @@ async function updateWebhookInboxFromResult(webhookInbox, event, result, options
   }
   const reason = webhookResultReason(result);
   if (shouldRetryWebhookResult(result)) {
-    const retryJobs = retryJobsFromWebhookResult(result);
+    const retryJobs = retryJobsFromWebhookResult(result, event.retryJobs);
     const maxAttempts = options.maxAttempts || webhookInbox.settings?.maxAttempts || 1;
     if (options.attemptCount && options.attemptCount >= maxAttempts) {
       await webhookInbox.markFailed(deliveryId, reason || "Webhook retry attempts exhausted.", { retryJobs });
@@ -613,7 +624,9 @@ async function updateWebhookInboxFromResult(webhookInbox, event, result, options
     return { status: "retry_pending" };
   }
   if (result?.body?.enqueued) {
-    await webhookInbox.markProcessed(deliveryId, { reason: "Review jobs enqueued." });
+    await webhookInbox.markProcessed(deliveryId, {
+      reason: unretriedDispatchReason(result) || "Review jobs enqueued.",
+    });
     return { status: "processed" };
   }
   await webhookInbox.markIgnored(deliveryId, reason || "Webhook did not enqueue review jobs.");
@@ -813,7 +826,7 @@ async function recordRunClaimDispatchExceptionStatuses(updateRunClaimStatus, job
   );
 }
 
-async function recordRunClaimDispatchStatuses(updateRunClaimStatus, jobs, queueResult = {}, options = {}) {
+async function recordRunClaimDispatchStatuses(updateRunClaimStatus, jobs, queueResult = {}) {
   const updater = updateRunClaimStatus || defaultUpdateRunClaimStatus;
   const perJobResults = new Map();
   for (const result of queueResult.jobs || []) {
@@ -831,10 +844,6 @@ async function recordRunClaimDispatchStatuses(updateRunClaimStatus, jobs, queueR
     const status =
       result?.claimStatus || queueResult.claimStatus || (accepted ? "dispatching" : "dispatch_failed");
     await updater(job, status, {
-      // Warn mode dispatches a job even when it could not take the claim, so open a finished claim for
-      // its worker. An inbox retry must not: its first dispatch may have run after all.
-      reopenClaim:
-        status === "dispatching" && job.runControl.status === "warning" && !options.isRetry,
       metadata: {
         queueStatus: queueResult.status || "",
         queueReason: result?.reason || queueResult.reason || "",

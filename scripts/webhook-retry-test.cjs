@@ -25,7 +25,7 @@ function test(name, fn) {
 }
 
 const KEEPS_RETRY_LIST =
-  /status in \('processed', 'ignored'\)\s+then excluded\.normalized_event\s+else excluded\.normalized_event \|\| jsonb_strip_nulls\(jsonb_build_object\(\s+'retryJobs', "reviewbot"\.ai_review_webhook_inbox\.normalized_event->'retryJobs'/;
+  /status in \('processed', 'ignored'\)\s+then excluded\.normalized_event\s+else excluded\.normalized_event \|\| jsonb_strip_nulls\(jsonb_build_object\(\s+'retryJobs', \(\s+select jsonb_agg\(job - 'runKey' - 'manual'\)\s+from jsonb_array_elements\("reviewbot"\.ai_review_webhook_inbox\.normalized_event->'retryJobs'\) as job/;
 const RESETS_ATTEMPTS = /attempt_count = case\s+when \S+\.status in \('processed', 'ignored', 'failed'\) then 0/;
 
 // One inbox row, kept as the JSON text that the database would hold.
@@ -55,7 +55,7 @@ function createInbox() {
           const saved = row.event ? JSON.parse(row.event).retryJobs : undefined;
           const finished = ["processed", "ignored"].includes(row.status);
           if (saved && !finished && KEEPS_RETRY_LIST.test(sql)) {
-            event.retryJobs = saved;
+            event.retryJobs = saved.map(({ runKey, manual, ...job }) => job);
           }
           if ((finished || row.status === "failed") && RESETS_ATTEMPTS.test(sql)) {
             row.attempts = 0;
@@ -78,6 +78,7 @@ function createInbox() {
           return { records: [record] };
         }
         row.status = values.status;
+        row.reason = values.reason;
         if (values.retry_jobs) {
           assert.match(sql, /normalized_event \|\| jsonb_build_object\('retryJobs'/);
           row.event = JSON.stringify({
@@ -93,25 +94,31 @@ function createInbox() {
 }
 
 // Runs a real named command, so the stored JSON must also keep the command and its run keys.
-function createHarness(answers, decision = { allowed: true, status: "claimed" }, body = COMMAND, enqueue) {
+function createHarness(answers, decision = { allowed: true, status: "allowed" }, body = COMMAND, enqueue) {
   const { inbox, row } = createInbox();
-  const state = { answers, sent: [], claims: [], row };
+  const state = { answers, head: "current-head", sent: [], claims: [], row };
   const options = {
     webhookInbox: inbox,
     settings: { webhookSecret: WEBHOOK_SECRET, webhookPath: "/webhooks/github", maxBodyBytes: 4096 },
     hydrateEvent: async (event) => ({
       ...event,
-      headSha: "current-head",
+      headSha: state.head,
       headRepoFullName: "6529-Collections/example",
       baseRepoFullName: "6529-Collections/example",
     }),
     resolveActorContext: async () => ({ login: "maintainer", permission: "write" }),
-    loadRepositoryConfig: async () => ({ status: "not_configured" }),
+    loadRepositoryConfig: async () => {
+      if (state.configError) {
+        throw state.configError;
+      }
+      return { status: "not_configured" };
+    },
     recordJobEvent: async () => {},
-    claimReviewJob: async (job) => ({ ...decision, runKey: job.runKey }),
+    claimReviewJob: async (job) => ({ ...(state.decision || decision), runKey: job.runKey }),
     updateRunClaimStatus: async (job, status, { metadata, reopenClaim }) => {
-      const rejected = metadata.dispatchRejected;
-      state.claims.push({ kind: job.reviewKind, status, rejected, reopenClaim });
+      const rejected = metadata?.dispatchRejected;
+      const sentBefore = state.sent.length;
+      state.claims.push({ kind: job.reviewKind, status, rejected, reopenClaim, sentBefore });
     },
     enqueueReviewJobs: enqueue || ((jobs, controls) =>
       workerAdapter.enqueueReviewJobsWithAdapter(jobs, controls, {
@@ -119,12 +126,20 @@ function createHarness(answers, decision = { allowed: true, status: "claimed" },
           REVIEWBOT_WORKER_ADAPTER: "github_actions",
           REVIEWBOT_WORKER_GITHUB_REPO: "6529-Collections/6529-reviewbot",
           REVIEWBOT_WORKER_GITHUB_TOKEN: "test-token",
-          REVIEWBOT_WORKER_GITHUB_FETCH_RETRIES: "0",
+          REVIEWBOT_WORKER_GITHUB_FETCH_RETRIES: Array.isArray(answers.security) ? "1" : "0",
+          REVIEWBOT_WORKER_GITHUB_RETRY_BASE_DELAY_MS: "1",
         }),
         fetchImpl: async (_url, request) => {
           const { inputs } = JSON.parse(request.body);
           state.sent.push({ kind: inputs.review_kind, runKey: inputs.run_key });
-          return { status: state.answers[inputs.review_kind], text: async () => "" };
+          // A list answers each HTTP attempt in turn.
+          const answer = state.answers[inputs.review_kind];
+          const sentOfKind = state.sent.filter((item) => item.kind === inputs.review_kind).length;
+          const status = Array.isArray(answer) ? answer[sentOfKind - 1] : answer;
+          if (status === "timeout") {
+            throw new Error("timed out");
+          }
+          return { status, text: async () => "", headers: new Headers() };
         },
       })),
   };
@@ -238,23 +253,37 @@ test("redelivering a processed delivery gives it new attempts", async () => {
   assert.deepEqual(kindsOf(await runInbox()), ["security"]);
 });
 
-test("warn mode opens a finished claim for a new duplicate, but not for an inbox retry", async () => {
+test("warn mode opens a finished claim before the dispatch, but never for a retry", async () => {
   for (const [decision, reopened] of [
     [{ allowed: true, status: "warning", code: "duplicate_run" }, true],
     [{ allowed: true, status: "warning", code: "run_control_snapshot_unavailable" }, true],
-    [{ allowed: true, status: "claimed", code: "allowed" }, false],
+    [{ allowed: true, status: "allowed", code: "run_control_claimed" }, false],
   ]) {
     const { state, deliver, runInbox } = createHarness(MIXED, decision);
+    const opened = () => state.claims.filter((item) => item.reopenClaim);
     await deliver();
-    for (const { kind, reopenClaim } of state.claims) {
-      assert.equal(reopenClaim, reopened && kind === "general", kind);
+    assert.deepEqual(kindsOf(opened()), reopened ? ["general", "security", "wcag"] : []);
+    for (const { status, sentBefore } of opened()) {
+      assert.deepEqual([status, sentBefore], ["claimed", 0]);
     }
+    // The same delivery again and an inbox pass both follow the stored list.
+    await deliver();
+    assert.deepEqual(opened(), []);
     state.answers = { ...MIXED, security: 204 };
     await runInbox();
-    assert.deepEqual(state.claims.map((item) => item.reopenClaim), [false]);
+    assert.deepEqual(kindsOf(state.sent), ["security"]);
+    assert.deepEqual(opened(), []);
+
+    // A delivery that failed before its dispatch has no stored list, so its inbox pass opens the claim.
+    const early = createHarness(MIXED, decision);
+    early.state.configError = new Error("config unavailable");
+    await assert.rejects(early.deliver(), /config unavailable/);
+    early.state.configError = null;
+    await early.runInbox();
+    assert.equal(early.state.claims.filter((item) => item.reopenClaim).length, reopened ? 3 : 0);
   }
   for (const reopenClaim of [true, false]) {
-    const { sql, parameters } = runControlLedger.buildRunClaimStatusUpdate("reviewbot", JOB, "dispatching", {
+    const { sql, parameters } = runControlLedger.buildRunClaimStatusUpdate("reviewbot", JOB, "claimed", {
       reopenClaim,
     });
     assert.match(sql, /or \(:reopen_claim and status <> 'running'\)/);
@@ -263,6 +292,106 @@ test("warn mode opens a finished claim for a new duplicate, but not for an inbox
       reopenClaim
     );
   }
+});
+
+test("a dispatch that GitHub may have accepted is retried only with a claim", async () => {
+  const claimed = { allowed: true, status: "allowed" };
+  const unprotected = [
+    { allowed: true, status: "skipped", code: "run_control_off" },
+    { allowed: true, status: "warning", code: "run_control_snapshot_unavailable" },
+    { allowed: true, status: "warning", code: "duplicate_run" },
+  ];
+  for (const answer of ["timeout", 500, 502, 504]) {
+    for (const [decision, retried] of [[claimed, true], ...unprotected.map((item) => [item, false])]) {
+      const { state, deliver, runInbox } = createHarness({ ...MIXED, security: answer }, decision);
+      await deliver();
+      assert.equal(state.row.status, retried ? "retry_pending" : "processed");
+      if (retried) {
+        assert.deepEqual(kindsOf(await runInbox()), ["security"]);
+      } else {
+        assert.match(state.row.reason, /^Not retried, because GitHub may have accepted security: /);
+      }
+    }
+  }
+  // GitHub did not accept a 429 or a 503, so these need no claim.
+  for (const answer of [429, 503]) {
+    const { state, deliver } = createHarness({ ...MIXED, security: answer }, unprotected[0]);
+    await deliver();
+    assert.equal(state.row.status, "retry_pending");
+  }
+  // A timeout followed by a 503 is still uncertain.
+  const { state, deliver } = createHarness({ ...MIXED, security: ["timeout", 503] }, unprotected[0]);
+  await deliver();
+  assert.equal(state.sent.filter((item) => item.kind === "security").length, 2);
+  assert.equal(state.row.status, "processed");
+});
+
+test("a retry that lost its claim protection is not sent, but a redelivery is", async () => {
+  for (const decision of [
+    { allowed: true, status: "skipped", code: "run_control_off" },
+    { allowed: true, status: "warning", code: "run_control_snapshot_unavailable" },
+  ]) {
+    const { state, deliver, runInbox } = createHarness({ general: 503, wcag: 422, security: "timeout" });
+    await deliver();
+    state.decision = decision;
+    assert.deepEqual(kindsOf(await runInbox()), ["general"]);
+    // Still not sent when the claim comes back, because a worker may have run without it.
+    state.decision = null;
+    assert.deepEqual(kindsOf(await runInbox()), ["general"]);
+    assert.equal(state.row.status, "retry_pending");
+    assert.deepEqual(kindsOf(await deliver()), ["general", "security"]);
+  }
+});
+
+test("a redelivery includes an uncertain dispatch that had no claim", async () => {
+  const off = { allowed: true, status: "skipped", code: "run_control_off" };
+  for (const attempts of [0, 6]) {
+    const { state, deliver, runInbox } = createHarness({ general: 204, wcag: 503, security: "timeout" }, off);
+    await deliver();
+    for (let attempt = 1; attempt <= attempts; attempt += 1) {
+      assert.deepEqual(kindsOf(await runInbox()), ["wcag"]);
+    }
+    assert.equal(state.row.status, attempts ? "failed" : "retry_pending");
+    assert.deepEqual(kindsOf(await deliver()), ["security", "wcag"]);
+  }
+});
+
+test("a redelivery for a new head survives a failure before its dispatch", async () => {
+  const { state, deliver, runInbox } = createHarness({ ...MIXED, security: "timeout" });
+  await deliver();
+  state.head = "new-head";
+  state.configError = new Error("config unavailable");
+  await assert.rejects(deliver(), /config unavailable/);
+  state.configError = null;
+  assert.deepEqual(kindsOf(await runInbox()), ["security"]);
+});
+
+test("an uncertain dispatch is not retried for a new PR head", async () => {
+  for (const [answers, expected] of [
+    [["timeout"], []],
+    [["timeout", 503], []],
+    [[503], ["security"]],
+  ]) {
+    const { state, deliver, runInbox } = createHarness({ ...MIXED, security: answers[0] });
+    await deliver();
+    for (const answer of answers.slice(1)) {
+      state.answers = { ...MIXED, security: answer };
+      assert.deepEqual(kindsOf(await runInbox()), ["security"]);
+    }
+    state.head = "new-head";
+    state.answers = { ...MIXED, security: 204 };
+    assert.deepEqual(kindsOf(await runInbox()), expected);
+  }
+  // A redelivery is a new request: it runs for the new head.
+  const { state, deliver, runInbox } = createHarness({ ...MIXED, security: "timeout" });
+  await deliver();
+  state.head = "new-head";
+  state.answers = { ...MIXED, security: 503 };
+  assert.deepEqual(kindsOf(await deliver()), ["security"]);
+  assert.deepEqual(kindsOf(await runInbox()), ["security"]);
+  // The new key's dispatches got a clear 503, so another push does not stop its retry.
+  state.head = "third-head";
+  assert.deepEqual(kindsOf(await runInbox()), ["security"]);
 });
 
 test("the review runner marks its claim as held and stores its run id every time", () => {
@@ -352,6 +481,8 @@ process.once("exit", (code) => {
 
 async function main() {
   let failed = 0;
+  // The wait between HTTP attempts does not keep Node running on its own.
+  const keepAlive = setInterval(() => {}, 1000);
   for (const { name, fn } of tests) {
     try {
       await fn();
@@ -362,6 +493,7 @@ async function main() {
       console.error(error && error.stack ? error.stack : error);
     }
   }
+  clearInterval(keepAlive);
   finished = true;
   if (failed) {
     console.error(`${failed} of ${tests.length} webhook retry tests failed`);

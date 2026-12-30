@@ -195,7 +195,10 @@ on conflict (delivery_id) do update set
     when ${quoteIdent(schema)}.ai_review_webhook_inbox.status in ('processed', 'ignored')
       then excluded.normalized_event
     else excluded.normalized_event || jsonb_strip_nulls(jsonb_build_object(
-      'retryJobs', ${quoteIdent(schema)}.ai_review_webhook_inbox.normalized_event->'retryJobs'
+      'retryJobs', (
+        select jsonb_agg(job - 'runKey' - 'manual')
+        from jsonb_array_elements(${quoteIdent(schema)}.ai_review_webhook_inbox.normalized_event->'retryJobs') as job
+      )
     ))
   end,
   attempt_count = case
@@ -375,26 +378,58 @@ function shouldRetryWebhookResult(result = {}) {
   return retryJobsFromWebhookResult(result).length > 0;
 }
 
-// The jobs a retry may run. Accepted jobs and permanent rejections are left out.
-function retryJobsFromWebhookResult(result = {}) {
+// The jobs that may run again. Accepted jobs and permanent rejections are left out. A `runKey` marks a job
+// that GitHub may already have accepted, so an inbox pass needs that key's claim to run it again. With
+// `manual`, no inbox pass may run it, only a redelivery. The list is empty when nothing can retry by itself.
+function retryJobsFromWebhookResult(result = {}, previousRetryJobs = []) {
   const body = result.body || {};
-  return [
+  const previousJobs = Array.isArray(previousRetryJobs) ? previousRetryJobs : [];
+  const sentJobs = body.queue?.jobs || [];
+  const retries = [
     ...temporaryDispatchFailures(body),
     ...(body.deniedJobs || []).filter(
       (job) => job?.runControl?.code === "concurrency_limit_exceeded"
     ),
-  ].map((job) => ({
+  ].map((job) => {
+    const previous = previousJobs.find((retry) => isSameLane(retry, job));
+    const jobRunKey = boundedString(job.runKey || job.runControl?.runKey);
+    const uncertain = job.uncertainRunKey || previous?.runKey;
+    return retryJob(job, uncertain ? { runKey: jobRunKey } : {});
+  });
+  if (retries.length === 0) {
+    return [];
+  }
+  const manual = [
+    ...sentJobs.filter(isUnretriedDispatch).map((job) => ({ ...job, runKey: job.uncertainRunKey })),
+    ...previousJobs.filter((retry) => retry.runKey && !sentJobs.some((job) => isSameLane(retry, job))),
+  ].filter((job) => !retries.some((retry) => isSameLane(retry, job)));
+  return [
+    ...retries,
+    ...manual.map((job) => retryJob(job, { runKey: boundedString(job.runKey), manual: true })),
+  ];
+}
+
+function retryJob(job, extra) {
+  return {
     reviewKind: boundedString(job.reviewKind),
     provider: boundedString(job.provider),
     model: boundedString(job.model),
-  }));
+    ...extra,
+  };
+}
+
+// GitHub may have accepted this dispatch, and no run claim protects a retry.
+function isUnretriedDispatch(job) {
+  return !job.accepted && !job.retryable && Boolean(job.uncertainRunKey);
 }
 
 function temporaryDispatchFailures(body = {}) {
   return (body.queue?.jobs || []).filter((job) => !job.accepted && job.retryable);
 }
 
-// Matches on kind and lane, not run key, because the PR head can move before the retry.
+// Matches on kind and lane, because the PR head can move before the retry. A stored run key must match
+// too: a new key would not find the claim of a dispatch that GitHub may have accepted. Receiving the
+// delivery again removes the stored keys, because it is a new request.
 function filterRetryJobs(jobs, retryJobs) {
   if (!Array.isArray(retryJobs) || retryJobs.length === 0) {
     return jobs;
@@ -402,10 +437,23 @@ function filterRetryJobs(jobs, retryJobs) {
   return jobs.filter((job) =>
     retryJobs.some(
       (retry) =>
-        retry.reviewKind === job.reviewKind &&
-        retry.provider === job.provider &&
-        retry.model === job.model
+        isSameLane(retry, job) && !retry.manual && (!retry.runKey || retry.runKey === job.runKey)
     )
+  );
+}
+
+// True when the stored list says that GitHub may have accepted this job already.
+function isUncertainRetry(job, retryJobs) {
+  return (
+    Array.isArray(retryJobs) && retryJobs.some((retry) => retry.runKey && isSameLane(retry, job))
+  );
+}
+
+function isSameLane(retry, job) {
+  return (
+    retry.reviewKind === job.reviewKind &&
+    retry.provider === job.provider &&
+    retry.model === job.model
   );
 }
 
@@ -415,6 +463,10 @@ function webhookResultReason(result = {}) {
   if (dispatchFailure?.reason) {
     return dispatchFailure.reason;
   }
+  const unretried = unretriedDispatchReason(result);
+  if (unretried) {
+    return unretried;
+  }
   if (body.event?.reason) {
     return body.event.reason;
   }
@@ -423,6 +475,11 @@ function webhookResultReason(result = {}) {
   }
   const denied = (body.deniedJobs || []).find((job) => job?.runControl?.code);
   return denied?.runControl?.code || body.queue?.reason || "";
+}
+
+function unretriedDispatchReason(result = {}) {
+  const job = (result.body?.queue?.jobs || []).find(isUnretriedDispatch);
+  return job ? `Not retried, because GitHub may have accepted ${job.reviewKind}: ${job.reason}` : "";
 }
 
 function requiredDeliveryId(event = {}) {
@@ -518,8 +575,10 @@ module.exports = {
   assertWebhookInboxConfigured,
   createWebhookInbox,
   filterRetryJobs,
+  isUncertainRetry,
   normalizeInboxEvent,
   retryJobsFromWebhookResult,
+  unretriedDispatchReason,
   shouldRetryWebhookResult,
   webhookInboxSettingsFromEnv,
   webhookResultReason,

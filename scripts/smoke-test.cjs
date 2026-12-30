@@ -9570,11 +9570,11 @@ appServer.handleGitHubWebhook({
     }),
     true
   );
-  const dispatchResultFor = async (respond) => ({
+  const dispatchResultFor = async (respond, job = forkReviewJob) => ({
     body: {
       enqueued: false,
       event: { reason: "Pull request opened." },
-      queue: await workerAdapter.enqueueReviewJobsWithAdapter([forkReviewJob], {}, {
+      queue: await workerAdapter.enqueueReviewJobsWithAdapter([job], {}, {
         policy: {
           ...workerAdapter.workerAdapterPolicyFromEnv({
             REVIEWBOT_WORKER_ADAPTER: "github_actions",
@@ -9593,10 +9593,17 @@ appServer.handleGitHubWebhook({
   }));
   assert.equal(webhookInbox.shouldRetryWebhookResult(unavailableDispatch), true);
   assert.match(webhookInbox.webhookResultReason(unavailableDispatch), /dispatch failed: 503/);
-  const unreachableDispatch = await dispatchResultFor(() => {
+  const hangUp = () => {
     throw new Error("socket hang up");
-  });
-  assert.equal(webhookInbox.shouldRetryWebhookResult(unreachableDispatch), true);
+  };
+  // GitHub may have accepted this one, so only a job that holds its run claim is retried.
+  const unreachableDispatch = await dispatchResultFor(hangUp);
+  assert.equal(webhookInbox.shouldRetryWebhookResult(unreachableDispatch), false);
+  const claimedForkJob = { ...forkReviewJob, runControl: { status: "allowed" } };
+  assert.equal(
+    webhookInbox.shouldRetryWebhookResult(await dispatchResultFor(hangUp, claimedForkJob)),
+    true
+  );
   assert.match(webhookInbox.webhookResultReason(unreachableDispatch), /socket hang up/);
   const rejectedDispatch = await dispatchResultFor(() => ({
     status: 422,

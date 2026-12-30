@@ -155,9 +155,10 @@ again and dispatch it. The exception is a dispatch that GitHub rejected with a
 expires and the dedupe window ends. The App's dispatch result does not replace a claim that
 is already `running`, `completed` or `failed`: GitHub may have accepted a
 dispatch that the App saw fail, and that worker keeps its claim. The exception
-is `warn` mode, which lets a duplicate run: an accepted duplicate dispatch opens
-a `completed` or `failed` claim again for its worker. It does not open a claim
-that is still `running`, and an inbox retry never opens one.
+is `warn` mode, which lets a duplicate run: the App opens a `completed` or
+`failed` claim again before it dispatches the duplicate. It does not open a claim
+that is still `running`, and a retry that follows a stored `retryJobs` list never
+opens one.
 
 The central review-job runner updates `running` before it calls the provider
 worker and then writes `completed` or `failed` when the worker returns. The
@@ -186,9 +187,8 @@ expired. A re-run of the same responsiveness workflow run may also take a
 `completed` claim, because a failing benchmark completes it. Manual workflow
 dispatches that mint a fresh `run_key` have no claim row and are unaffected. If
 the ledger is disabled or the claim lookup fails, the worker runs normally,
-keeping review availability ahead of duplicate protection. Without the ledger, a
-dispatch that timed out but that GitHub accepted can therefore run again when
-the webhook inbox retries it.
+keeping review availability ahead of duplicate protection. The webhook inbox
+therefore does not retry an uncertain dispatch when the App holds no claim.
 
 Private 6529.io admin surfaces can read recent or stale claim rows through:
 
@@ -214,14 +214,23 @@ dispatch failed for a temporary reason: a network error, a timeout, or a 429,
 attempts the delivery becomes `failed`. Other rejections and `gh` CLI dispatch
 failures are not retried automatically.
 
+After a network error, a timeout, or a 500, 502 or 504 response, GitHub may still
+have accepted the dispatch. The inbox retries such a job only when the App took
+its run claim, and only while its `runKey` stays the same. If run control is off,
+the ledger is unavailable, or the PR head moved after a comment command, the job
+is not retried. If the review did not run, redeliver the delivery or comment
+again. A redelivery is a new request, so it does not need the same `runKey`. The
+worker must have the run-control ledger enabled too, or the claim does not stop a
+second review.
+
 The delivery row stores which jobs may run again, in `retryJobs` inside
 `normalized_event`. A retry skips the delivery's other jobs, so accepted jobs
 and permanent rejections such as a 422 are not dispatched again. A redelivery of
 the same delivery ID follows the list too, until the delivery is `processed` or
 `ignored`. After that, a redelivery starts over with all its jobs, and run
 claims are what stop duplicates. Redelivering a `processed`, `ignored` or
-`failed` delivery gives it new attempts. A retry is dropped if its review kind, provider or model is no longer
-configured when it runs.
+`failed` delivery gives it new attempts. A retry is dropped if its review kind,
+provider or model is no longer configured when it runs.
 
 ## Durable Table
 

@@ -274,6 +274,13 @@ async function dispatchReviewJobToGitHubActionsApi(job, options = {}) {
 
   const fields = githubWorkflowFields(job);
   const workflow = githubWorkflowForJob(job, policy);
+  const attempts = { uncertain: false };
+  // GitHub may have accepted an uncertain dispatch. Only a run claim stops its second worker, so
+  // retry it only with a claim, and only for the same run key.
+  const retryFields = (retryable) => ({
+    retryable: retryable && (!attempts.uncertain || job.runControl?.status === "allowed"),
+    uncertainRunKey: attempts.uncertain ? job.runKey : "",
+  });
   const url =
     `${policy.githubApiUrl}/repos/${repoPath}/actions/workflows/` +
     `${encodeURIComponent(workflow)}/dispatches`;
@@ -291,13 +298,13 @@ async function dispatchReviewJobToGitHubActionsApi(job, options = {}) {
         ref: policy.githubRef,
         inputs: fields,
       }),
-    });
+    }, attempts);
     const bodyText = await safeResponseText(response);
     return workerResult(job, response.status === 204, {
       adapter: "github_actions",
       dispatchMode: "api",
       statusCode: response.status,
-      retryable: isRetryableGitHubStatus(response.status),
+      ...retryFields(isRetryableGitHubStatus(response.status)),
       rejected: response.status === 422,
       reason:
         response.status === 204
@@ -311,7 +318,7 @@ async function dispatchReviewJobToGitHubActionsApi(job, options = {}) {
     return workerResult(job, false, {
       adapter: "github_actions",
       dispatchMode: "api",
-      retryable: true,
+      ...retryFields(true),
       reason: safeError(error),
       workflow,
       workflowRepo: policy.githubRepo,
@@ -422,6 +429,7 @@ function assertReviewJob(job) {
 function workerResult(job, accepted, extra = {}) {
   return {
     jobId: job.id,
+    runKey: job.runKey || "",
     reviewKind: job.reviewKind,
     provider: job.provider,
     model: job.model,
@@ -507,7 +515,7 @@ async function safeResponseText(response) {
   }
 }
 
-async function githubApiFetchWithRetry(fetchImpl, policy, url, options = {}) {
+async function githubApiFetchWithRetry(fetchImpl, policy, url, options = {}, attempts = {}) {
   const maxAttempts = (policy.githubFetchRetries || 0) + 1;
   let lastError;
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
@@ -518,12 +526,16 @@ async function githubApiFetchWithRetry(fetchImpl, policy, url, options = {}) {
         options,
         policy.githubFetchTimeoutMs
       );
+      if ([500, 502, 504].includes(response.status)) {
+        attempts.uncertain = true;
+      }
       if (!isRetryableGitHubStatus(response.status) || attempt >= maxAttempts) {
         return response;
       }
       await sleep(retryDelayMs(policy, attempt, response));
     } catch (error) {
       lastError = error;
+      attempts.uncertain = true;
       if (attempt >= maxAttempts) {
         throw error;
       }
