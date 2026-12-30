@@ -19,11 +19,11 @@ const { safeErrorLine } = require("./diagnostics.cjs");
 const { normalizeLedgerMetadata } = require("./ledger-metadata.cjs");
 const { quoteIdent, usageLedgerSettingsFromEnv } = require("./usage-ledger.cjs");
 
-// The job never reached a worker, so its claim must not block a retry.
+// The App saw no worker start, so the claim must not block a retry.
 const DISPATCH_FAILURE_STATUSES = ["dispatch_failed", "dispatch_error"];
-const RECLAIMABLE_STATUSES_SQL = ["expired", ...DISPATCH_FAILURE_STATUSES]
-  .map((status) => `'${status}'`)
-  .join(", ");
+const RECLAIMABLE_STATUSES_SQL = sqlList(["expired", ...DISPATCH_FAILURE_STATUSES]);
+// No worker has taken the claim yet.
+const UNSTARTED_STATUSES = ["claimed", "dispatching", "expired", ...DISPATCH_FAILURE_STATUSES];
 
 function runControlLedgerSettingsFromEnv(env = process.env) {
   const usageSettings = usageLedgerSettingsFromEnv(env);
@@ -116,8 +116,11 @@ function beginRunClaimWork(settings, job, options = {}) {
   }
 }
 
+// One worker per claim: a second dispatch of the same job finds it taken, even when the first
+// worker starts late. Re-running the same workflow run keeps its id and may continue.
 function buildRunClaimWorkBegin(schema, job, options = {}) {
   assertClaimableJob(job);
+  const workflowRunId = String(options.metadata?.workflowRunId || "");
   return {
     sql: `
 with existing as (
@@ -132,7 +135,19 @@ updated as (
     updated_at = now(),
     metadata = metadata || cast(:metadata as jsonb)
   where run_key = :run_key
-    and status <> 'completed'
+    and (
+      status in (${sqlList(UNSTARTED_STATUSES)})
+      or (
+        status in ('running', 'failed')
+        and (
+          expires_at < now()
+          or (
+            cast(:workflow_run_id as text) <> ''
+            and metadata->>'workflowRunId' = cast(:workflow_run_id as text)
+          )
+        )
+      )
+    )
   returning run_key
 )
 select existing.status, exists (select 1 from updated) as started
@@ -140,7 +155,11 @@ from existing
 `,
     parameters: [
       stringParam("run_key", job.runKey),
-      stringParam("metadata", JSON.stringify(safeMetadata(options.metadata))),
+      stringParam("workflow_run_id", workflowRunId),
+      stringParam(
+        "metadata",
+        JSON.stringify(safeMetadata({ ...options.metadata, workflowRunId }))
+      ),
     ],
   };
 }
@@ -450,18 +469,22 @@ set
   end,
   metadata = metadata || cast(:metadata as jsonb)
 where run_key = :run_key
-  and (not :dispatch_failure or status not in ('running', 'completed'))
+  and (not :dispatch_status or status not in ('running', 'completed', 'failed'))
 `,
     parameters: [
       stringParam("status", normalizedStatus),
-      // GitHub can accept a dispatch that the App saw fail. If that worker has
-      // already started, keep its claim so a retry does not run the job twice.
-      boolParam("dispatch_failure", DISPATCH_FAILURE_STATUSES.includes(normalizedStatus)),
+      // A worker can start before the App records how the dispatch went. Its
+      // status wins, so a retry or a second dispatch does not run the job twice.
+      boolParam("dispatch_status", UNSTARTED_STATUSES.includes(normalizedStatus)),
       boolParam("terminal_status", isTerminalClaimStatus(normalizedStatus)),
       stringParam("metadata", JSON.stringify(safeMetadata(options.metadata))),
       stringParam("run_key", job.runKey),
     ],
   };
+}
+
+function sqlList(values) {
+  return values.map((value) => `'${value}'`).join(", ");
 }
 
 function cappedScopes(subject, policy) {

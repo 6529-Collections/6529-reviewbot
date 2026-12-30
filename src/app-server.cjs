@@ -63,6 +63,8 @@ const {
   jobEventFromReviewJob,
 } = require("./job-ledger.cjs");
 const {
+  filterRetryJobs,
+  retryJobsFromWebhookResult,
   shouldRetryWebhookResult,
   webhookResultReason,
 } = require("./webhook-inbox.cjs");
@@ -392,6 +394,7 @@ async function processNormalizedGitHubWebhook(normalizedEvent, input) {
     }
     throw error;
   }
+  candidateJobs = filterRetryJobs(candidateJobs, normalizedEvent.retryJobs);
   if (candidateJobs.length === 0) {
     return {
       statusCode: 200,
@@ -599,7 +602,11 @@ async function updateWebhookInboxFromResult(webhookInbox, event, result, options
       await webhookInbox.markFailed(deliveryId, reason || "Webhook retry attempts exhausted.");
       return { status: "failed" };
     }
-    await webhookInbox.markRetryPending(deliveryId, reason || "Webhook processing should be retried.");
+    await webhookInbox.markRetryPending(
+      deliveryId,
+      reason || "Webhook processing should be retried.",
+      { retryJobs: retryJobsFromWebhookResult(result) }
+    );
     return { status: "retry_pending" };
   }
   if (result?.body?.enqueued) {

@@ -5624,6 +5624,62 @@ assert.equal(duplicateDispatchWorkerResult.accepted, true);
 assert.equal(duplicateDispatchWorkerResult.duplicateDispatchSkipped, true);
 assert.equal(duplicateDispatchWorkerResult.claimStatus, "completed");
 assert.deepEqual(duplicateClaimUpdates, []);
+// A dispatch that timed out can still start a worker late, after a retry sent another one.
+for (const priorStatus of ["running", "failed"]) {
+  const lateWorkerResult = runReviewJobCli.runJobWithClaimStatus(reviewJobs[0], {
+    env: { GITHUB_RUN_ID: "late-run" },
+    runControlSettings: { enabled: true },
+    runReviewJobLocally: () => assert.fail("a late worker must not call the provider"),
+    beginWorkerRunClaim: (_settings, _job, metadata) => {
+      assert.equal(metadata.workflowRunId, "late-run");
+      return { skipped: false, duplicate: true, claimFound: true, priorStatus };
+    },
+    updateWorkerRunClaim: () => assert.fail("a late worker must not change the claim"),
+  });
+  assert.equal(lateWorkerResult.duplicateDispatchSkipped, true);
+  assert.equal(lateWorkerResult.claimStatus, priorStatus);
+}
+const lateResponsivenessDir = fs.mkdtempSync(path.join(os.tmpdir(), "6529-late-responsiveness-"));
+const lateResponsivenessPreload = path.join(lateResponsivenessDir, "preload.cjs");
+fs.writeFileSync(
+  lateResponsivenessPreload,
+  `require("child_process").execFileSync = (file, args) => {
+  if (file === "aws") {
+    return JSON.stringify({ records: [[{ stringValue: "running" }, { booleanValue: false }]] });
+  }
+  throw new Error("unexpected call: " + file);
+};
+globalThis.fetch = () => { throw new Error("unexpected provider call"); };
+`,
+  "utf8"
+);
+const lateResponsivenessResult = childProcess.spawnSync(
+  process.execPath,
+  [
+    "--require",
+    lateResponsivenessPreload,
+    path.resolve(__dirname, "../bin/responsiveness-review.cjs"),
+  ],
+  {
+    cwd: lateResponsivenessDir,
+    encoding: "utf8",
+    env: {
+      PATH: process.env.PATH,
+      SystemRoot: process.env.SystemRoot || "",
+      REVIEWBOT_DATA_API_CLIENT: "aws-cli",
+      REVIEWBOT_RUN_CONTROL_LEDGER_ENABLED: "true",
+      REVIEW_USAGE_AWS_REGION: "us-east-1",
+      REVIEW_USAGE_DB_RESOURCE_ARN: "resource",
+      REVIEW_USAGE_DB_SECRET_ARN: "secret",
+      REVIEW_USAGE_DB_NAME: "reviewbot",
+      REVIEWBOT_JOB_ID: "job-1",
+      REVIEWBOT_RUN_KEY: "run-1",
+    },
+  }
+);
+fs.rmSync(lateResponsivenessDir, { recursive: true, force: true });
+assert.equal(lateResponsivenessResult.status, 0, lateResponsivenessResult.stderr);
+assert.match(lateResponsivenessResult.stdout, /skipping duplicate responsiveness review/);
 const beganClaimUpdates = [];
 const beganDispatchWorkerResult = runReviewJobCli.runJobWithClaimStatus(reviewJobs[0], {
   runControlSettings: { enabled: true },
@@ -6081,12 +6137,12 @@ const runClaimUpdateQuery = runControlLedger.buildRunClaimStatusUpdate(
 assert.match(runClaimUpdateQuery.sql, /completed_at/);
 assert.match(
   runClaimUpdateQuery.sql,
-  /not :dispatch_failure or status not in \('running', 'completed'\)/
+  /not :dispatch_status or status not in \('running', 'completed', 'failed'\)/
 );
-for (const [status, dispatchFailure] of [
+for (const [status, dispatchStatus] of [
   ["dispatch_failed", true],
   ["dispatch_error", true],
-  ["dispatching", false],
+  ["dispatching", true],
   ["running", false],
   ["completed", false],
   ["failed", false],
@@ -6094,8 +6150,8 @@ for (const [status, dispatchFailure] of [
   assert.equal(
     runControlLedger
       .buildRunClaimStatusUpdate("reviewbot", reviewJobs[0], status)
-      .parameters.find((param) => param.name === "dispatch_failure").value.booleanValue,
-    dispatchFailure
+      .parameters.find((param) => param.name === "dispatch_status").value.booleanValue,
+    dispatchStatus
   );
 }
 assert.equal(
@@ -6141,7 +6197,6 @@ const runClaimBeginQuery = runControlLedger.buildRunClaimWorkBegin(
   reviewJobs[0],
   { metadata: { worker: "run-review-job" } }
 );
-assert.match(runClaimBeginQuery.sql, /status <> 'completed'/);
 assert.match(runClaimBeginQuery.sql, /ai_review_run_claims/);
 assert.equal(
   runClaimBeginQuery.parameters.find((param) => param.name === "run_key").value.stringValue,
@@ -6169,6 +6224,11 @@ assert.equal(duplicateBeginResult.duplicate, true);
 assert.equal(duplicateBeginResult.claimFound, true);
 assert.equal(duplicateBeginResult.priorStatus, "completed");
 assert.equal(beganRunClaim.options.tempPrefix, "6529-run-control-begin-");
+assert.match(
+  beganRunClaim.sql,
+  /status in \('claimed', 'dispatching', 'expired', 'dispatch_failed', 'dispatch_error'\)/
+);
+assert.match(beganRunClaim.sql, /metadata->>'workflowRunId' = cast\(:workflow_run_id as text\)/);
 const startedBeginResult = runControlLedger.beginRunClaimWork(
   runControlLedgerSettings,
   reviewJobs[0],
@@ -7529,6 +7589,7 @@ appServer.handleGitHubWebhook({
   const manifestConversionSummary = await runManifestConversionSmoke();
   assert.equal(manifestConversionSummary.credentials.webhookSecret, "set");
   await runGlmSwarmRunnerSmoke();
+  await runInboxRetrySmoke();
   const githubActorContext = await githubActorContextPromise;
   assert.equal(githubActorContext.login, "maintainer");
   assert.equal(githubActorContext.permission, "write");
@@ -9542,15 +9603,6 @@ appServer.handleGitHubWebhook({
     text: async () => "bad ref",
   }));
   assert.equal(webhookInbox.shouldRetryWebhookResult(rejectedDispatch), false);
-  assert.equal(
-    webhookInbox.shouldRetryWebhookResult({
-      body: {
-        enqueued: true,
-        queue: { jobs: [{ accepted: true }, { accepted: false, retryable: true }] },
-      },
-    }),
-    false
-  );
   inboxCalls.length = 0;
   await appServer.updateWebhookInboxFromResult(
     fakeWebhookInbox,
@@ -10091,6 +10143,123 @@ async function runManifestConversionSmoke() {
     }
   );
   return summary;
+}
+
+// Sends a named command through the stored inbox JSON, with GitHub answering 204, 422 and 503 for
+// its three jobs, then runs the retry. Only the 503 may be sent again, with its first run key.
+async function runInboxRetrySmoke() {
+  const body = Buffer.from(
+    JSON.stringify({
+      action: "created",
+      installation: { id: 9 },
+      repository: { id: 1, full_name: "6529-Collections/example", default_branch: "main" },
+      sender: { login: "maintainer" },
+      issue: { number: 12, user: { login: "contributor" }, pull_request: {} },
+      comment: {
+        id: 77,
+        body: "/6529bot review general wcag security",
+        user: { login: "maintainer" },
+      },
+    })
+  );
+  let stored = null;
+  const inbox = webhookInbox.createWebhookInbox(
+    {
+      enabled: true,
+      failClosed: true,
+      region: "us-east-1",
+      resourceArn: "resource",
+      secretArn: "secret",
+      database: "reviewbot",
+      schema: "reviewbot",
+      retryDelaySeconds: 1,
+      maxAttempts: 6,
+      batchSize: 2,
+    },
+    {
+      executeStatement: (_settings, sql, parameters) => {
+        const values = Object.fromEntries(
+          parameters.map(({ name, value }) => [name, value.isNull ? null : Object.values(value)[0]])
+        );
+        if (/insert into/.test(sql)) {
+          stored = { status: "received", event: values.normalized_event };
+        } else if (/with candidate/.test(sql)) {
+          const text = (value) => ({ stringValue: value });
+          const record = Array.from({ length: 10 }, () => ({ isNull: true }));
+          record[0] = text("delivery-retry");
+          record[8] = { longValue: 1 };
+          record[9] = text(stored.event);
+          return { records: [record] };
+        } else {
+          stored.status = values.status;
+          if (values.retry_jobs) {
+            assert.match(sql, /normalized_event \|\| jsonb_build_object\('retryJobs'/);
+            stored.event = JSON.stringify({
+              ...JSON.parse(stored.event),
+              retryJobs: JSON.parse(values.retry_jobs),
+            });
+          }
+        }
+        return { records: [] };
+      },
+    }
+  );
+  let answers = { general: 204, wcag: 422, security: 503 };
+  let sent = [];
+  const options = {
+    webhookInbox: inbox,
+    settings: { webhookSecret, webhookPath: "/webhooks/github", maxBodyBytes: 4096 },
+    hydrateEvent: async (event) => ({
+      ...event,
+      headSha: "current-head",
+      headRepoFullName: "6529-Collections/example",
+      baseRepoFullName: "6529-Collections/example",
+    }),
+    resolveActorContext: async () => ({ login: "maintainer", permission: "write" }),
+    loadRepositoryConfig: async () => ({ status: "not_configured" }),
+    recordJobEvent: async () => {},
+    claimReviewJob: async (job) => ({ allowed: true, status: "claimed", runKey: job.runKey }),
+    updateRunClaimStatus: async () => {},
+    enqueueReviewJobs: (jobs, controls) =>
+      workerAdapter.enqueueReviewJobsWithAdapter(jobs, controls, {
+        policy: workerAdapter.workerAdapterPolicyFromEnv({
+          REVIEWBOT_WORKER_ADAPTER: "github_actions",
+          REVIEWBOT_WORKER_GITHUB_REPO: "6529-Collections/6529-reviewbot",
+          REVIEWBOT_WORKER_GITHUB_TOKEN: "test-token",
+          REVIEWBOT_WORKER_GITHUB_FETCH_RETRIES: "0",
+        }),
+        fetchImpl: async (_url, request) => {
+          const { inputs } = JSON.parse(request.body);
+          sent.push({ kind: inputs.review_kind, runKey: inputs.run_key });
+          return { status: answers[inputs.review_kind], text: async () => "" };
+        },
+      }),
+  };
+  await appServer.handleGitHubWebhook({
+    ...options,
+    rawBody: body,
+    headers: {
+      "x-hub-signature-256": githubWebhook.signGitHubWebhook(webhookSecret, body),
+      "x-github-event": "issue_comment",
+      "x-github-delivery": "delivery-retry",
+    },
+  });
+  const kinds = (items) => [...new Set(items.map((item) => item.kind))].sort();
+  assert.deepEqual(kinds(sent), ["general", "security", "wcag"]);
+  assert.equal(stored.status, "retry_pending");
+  const refused = sent.filter((item) => item.kind === "security");
+
+  // Still unavailable, then accepted: each retry sends the refused job only.
+  for (const [status, expected] of [
+    [503, "retry_pending"],
+    [204, "processed"],
+  ]) {
+    answers = { general: 204, wcag: 204, security: status };
+    sent = [];
+    await appServer.processWebhookInboxOnce(options);
+    assert.deepEqual(sent, refused);
+    assert.equal(stored.status, expected);
+  }
 }
 
 async function runGlmSwarmRunnerSmoke() {

@@ -27,6 +27,7 @@ const {
   RESPONSIVENESS_REVIEW_KIND,
 } = require("./review-job.cjs");
 const {
+  beginRunClaimWork,
   runControlLedgerSettingsFromEnv,
   updateRunClaimStatus,
 } = require("./run-control-ledger.cjs");
@@ -46,10 +47,10 @@ async function main() {
   const args = parseArgs(process.argv.slice(2));
   const settings = readSettings(args);
   const job = jobFromSettings(settings);
-  updateRunStatus(settings, job, "running", {
-    worker: "responsiveness-review",
-    workflowRunId: settings.workflowRunId,
-  });
+  if (!beginRunWork(settings, job)) {
+    console.log("Another worker already took this run claim; skipping duplicate responsiveness review.");
+    return;
+  }
 
   try {
     const artifacts = readArtifacts(settings);
@@ -296,6 +297,19 @@ function jobFromSettings(settings) {
     model: settings.model,
     lane: settings.lane,
   };
+}
+
+function beginRunWork(settings, job) {
+  if (!settings.runControlLedger.enabled || !job.id || !job.runKey) {
+    return true;
+  }
+  const result = beginRunClaimWork(settings.runControlLedger, job, {
+    metadata: { worker: "responsiveness-review", workflowRunId: settings.workflowRunId },
+  });
+  if (result.error) {
+    console.warn(`run-control begin update failed: ${safeErrorLine(result.error)}`);
+  }
+  return !result.duplicate;
 }
 
 function updateRunStatus(settings, job, status, metadata) {

@@ -28,6 +28,7 @@ function runJobWithClaimStatus(job, options = {}) {
   const workerOptions = options.workerOptions || workerOptionsFromEnv(env);
   const begin = beginClaim(settings, job, {
     worker: "run-review-job",
+    workflowRunId: env.GITHUB_RUN_ID || "",
   });
   if (begin.duplicate) {
     return duplicateDispatchResult(job, begin);
@@ -88,7 +89,7 @@ function duplicateDispatchResult(job, begin = {}) {
     duplicateDispatchSkipped: true,
     claimStatus: begin.priorStatus || "completed",
     reason:
-      "Run claim for this run key is already completed; skipping duplicate worker dispatch.",
+      "Another worker already took the run claim for this run key; skipping duplicate worker dispatch.",
   };
 }
 

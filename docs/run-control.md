@@ -149,10 +149,10 @@ for concurrency purposes, so finished or failed jobs do not consume active
 slots until the TTL.
 
 `dispatch_failed` and `dispatch_error` claims do not count as duplicates
-either, because the job never reached a worker. A retry can claim the same
-`runKey` again and dispatch it. A dispatch failure does not replace a claim
-that is already `running` or `completed`: GitHub may have accepted a dispatch
-that the App saw fail, and that worker keeps its claim.
+either, because the App saw no worker start. A retry can claim the same `runKey`
+again and dispatch it. The App's dispatch result does not replace a claim that
+is already `running`, `completed` or `failed`: GitHub may have accepted a
+dispatch that the App saw fail, and that worker keeps its claim.
 
 The central review-job runner updates `running` before it calls the provider
 worker and then writes `completed` or `failed` when the worker returns. The
@@ -164,15 +164,16 @@ environment variables when durable claims are enabled.
 GitHub `workflow_dispatch` is not idempotent. If a dispatch request times out
 or fails after GitHub has already accepted it, App-side dispatch retries can
 start more than one worker run for the same job and run key. When the
-run-control ledger is enabled, the worker runner moves the job's claim to
-`running` and checks the prior claim state in one atomic statement. A claim
-that is already `completed` is treated as a duplicate dispatch: the worker
-exits successfully with `duplicateDispatchSkipped` instead of calling the
-provider or posting a second review comment.
+run-control ledger is enabled, the generic and responsiveness runners move the
+job's claim to `running` and check the prior claim state in one atomic
+statement, before any provider call. Only one worker can take a claim, even
+when the first one starts late. Another worker that finds the claim `running`,
+`completed` or `failed` treats itself as a duplicate dispatch and exits
+successfully without calling the provider or posting a second review comment.
 
-Claims in `claimed`, `dispatching`, `running`, `failed`, `dispatch_failed`,
-`dispatch_error`, or `expired` states still run, so retries of crashed or
-failed jobs keep working. Manual workflow dispatches that mint a fresh
+Two cases may still take a `running` or `failed` claim: a re-run of the same
+GitHub Actions run, which keeps its run id, and any worker once the claim has
+expired. Manual workflow dispatches that mint a fresh
 `run_key` have no claim row and are unaffected. If the ledger is disabled or
 the claim lookup fails, the worker runs normally, keeping review availability
 ahead of duplicate protection.
@@ -195,15 +196,15 @@ Operators can inspect those rows with:
 GET /api/admin/webhook-inbox/recent?status=active&limit=50
 ```
 
-The inbox also moves a delivery to `retry_pending` when no job was accepted and
-at least one GitHub Actions API dispatch failed for a temporary reason: a
-network error, a timeout, or a 429, 500, 502, 503 or 504 response. After
-`REVIEWBOT_WEBHOOK_INBOX_MAX_ATTEMPTS` attempts the delivery becomes `failed`.
-Other rejections, `gh` CLI dispatch failures, and deliveries where only some
-jobs were accepted are not retried automatically.
+The inbox also moves a delivery to `retry_pending` when a GitHub Actions API
+dispatch failed for a temporary reason: a network error, a timeout, or a 429,
+500, 502, 503 or 504 response. After `REVIEWBOT_WEBHOOK_INBOX_MAX_ATTEMPTS`
+attempts the delivery becomes `failed`. Other rejections and `gh` CLI dispatch
+failures are not retried automatically.
 
-If GitHub accepted a dispatch that the App saw fail, and its worker has not
-started when the retry runs, the same job can run twice.
+The delivery row stores which jobs may run again, in `retryJobs` inside
+`normalized_event`. A retry skips the delivery's other jobs, so accepted jobs
+and permanent rejections such as a 422 are not dispatched again.
 
 ## Durable Table
 

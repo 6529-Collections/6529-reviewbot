@@ -104,6 +104,7 @@ function createWebhookInbox(settings = webhookInboxSettingsFromEnv(), options = 
           reason,
           lastError: reason,
           nextAttemptAt: `now() + make_interval(secs => ${Number(retryDelaySeconds)})`,
+          retryJobs: options.retryJobs,
         })), { tempPrefix: "6529-webhook-inbox-retry-" }),
         {}
       );
@@ -216,6 +217,8 @@ function buildStatusUpdate(schema, deliveryId, update = {}) {
     : update.nextAttemptAt === null
       ? "null"
       : "next_attempt_at";
+  // Without a new list, a list stored by an earlier attempt stays in place.
+  const retryJobs = update.retryJobs || [];
   return {
     sql: `
 update ${quoteIdent(schema)}.ai_review_webhook_inbox
@@ -223,7 +226,11 @@ set
   status = :status,
   updated_at = now(),
   processed_at = case when :terminal_status then coalesce(processed_at, now()) else processed_at end,
-  next_attempt_at = ${nextAttemptSql},
+  next_attempt_at = ${nextAttemptSql},${
+    retryJobs.length
+      ? "\n  normalized_event = normalized_event || jsonb_build_object('retryJobs', cast(:retry_jobs as jsonb)),"
+      : ""
+  }
   reason = :reason,
   last_error = :last_error
 where delivery_id = :delivery_id
@@ -234,6 +241,7 @@ where delivery_id = :delivery_id
       boolParam("terminal_status", ["processed", "ignored", "failed"].includes(update.status)),
       stringOrNullParam("reason", update.reason),
       stringOrNullParam("last_error", update.lastError),
+      ...(retryJobs.length ? [stringParam("retry_jobs", JSON.stringify(retryJobs))] : []),
     ],
   };
 }
@@ -324,7 +332,14 @@ function normalizeInboxEvent(event = {}) {
     baseRepoFullName: boundedString(event.baseRepoFullName),
     draft: Boolean(event.draft),
     commentId: nullableNumber(event.commentId),
-    commandName: boundedString(event.commandName),
+    command: event.command?.name
+      ? {
+          name: boundedString(event.command.name),
+          args: (Array.isArray(event.command.args) ? event.command.args : [])
+            .map((arg) => boundedString(arg, 200))
+            .slice(0, 16),
+        }
+      : null,
     reviewKinds: Array.isArray(event.reviewKinds)
       ? event.reviewKinds.map((kind) => boundedString(kind)).filter(Boolean).slice(0, 16)
       : [],
@@ -337,26 +352,46 @@ function shouldRetryWebhookResult(result = {}) {
   if (event.retryable) {
     return true;
   }
-  if (temporaryDispatchFailure(body)) {
-    return true;
-  }
-  const deniedJobs = body.deniedJobs || [];
-  return deniedJobs.some(
-    (job) => job?.runControl?.code === "concurrency_limit_exceeded"
-  );
+  return retryJobsFromWebhookResult(result).length > 0;
 }
 
-// Only when no job was accepted: a retry sends the whole delivery again.
-function temporaryDispatchFailure(body = {}) {
-  if (body.enqueued) {
-    return null;
+// The jobs a retry may run. Accepted jobs and permanent rejections are left out.
+function retryJobsFromWebhookResult(result = {}) {
+  const body = result.body || {};
+  return [
+    ...temporaryDispatchFailures(body),
+    ...(body.deniedJobs || []).filter(
+      (job) => job?.runControl?.code === "concurrency_limit_exceeded"
+    ),
+  ].map((job) => ({
+    reviewKind: boundedString(job.reviewKind),
+    provider: boundedString(job.provider),
+    model: boundedString(job.model),
+  }));
+}
+
+function temporaryDispatchFailures(body = {}) {
+  return (body.queue?.jobs || []).filter((job) => !job.accepted && job.retryable);
+}
+
+// Matches on kind and lane, not run key, because the PR head can move before the retry.
+function filterRetryJobs(jobs, retryJobs) {
+  if (!Array.isArray(retryJobs) || retryJobs.length === 0) {
+    return jobs;
   }
-  return (body.queue?.jobs || []).find((job) => !job.accepted && job.retryable) || null;
+  return jobs.filter((job) =>
+    retryJobs.some(
+      (retry) =>
+        retry.reviewKind === job.reviewKind &&
+        retry.provider === job.provider &&
+        retry.model === job.model
+    )
+  );
 }
 
 function webhookResultReason(result = {}) {
   const body = result.body || {};
-  const dispatchFailure = temporaryDispatchFailure(body);
+  const [dispatchFailure] = temporaryDispatchFailures(body);
   if (dispatchFailure?.reason) {
     return dispatchFailure.reason;
   }
@@ -462,7 +497,9 @@ function safeError(error) {
 module.exports = {
   assertWebhookInboxConfigured,
   createWebhookInbox,
+  filterRetryJobs,
   normalizeInboxEvent,
+  retryJobsFromWebhookResult,
   shouldRetryWebhookResult,
   webhookInboxSettingsFromEnv,
   webhookResultReason,
