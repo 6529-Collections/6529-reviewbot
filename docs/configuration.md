@@ -75,8 +75,10 @@ REVIEWBOT_WEBHOOK_INBOX_BATCH_SIZE=2
 
 When enabled, the App server records a normalized webhook event before PR
 hydration, repository config reads, run-control admission, or worker dispatch.
-Transient hydration failures and run-control concurrency denials are marked for
-retry and drained in small batches by the server process. The inbox reuses
+Transient hydration failures, run-control concurrency denials, and GitHub Actions
+API dispatches that failed for a temporary reason are marked for retry and
+drained in small batches by the server process. See
+[run-control.md](run-control.md) for which dispatches are retried. The inbox reuses
 `REVIEW_USAGE_*` Data API settings when the inbox-specific database variables
 are blank. Keep `FAIL_CLOSED=false` for production availability unless the
 operator wants webhook delivery to fail whenever the inbox write fails.
@@ -432,9 +434,11 @@ App is installed. `REVIEWBOT_WORKER_GITHUB_TOKEN` is the explicit bot-owned
 token fallback. `auto` uses API dispatch when either token source is present
 and falls back to `gh` otherwise. The node binary, working directory, GitHub
 API URL, timeout, and `gh` binary overrides are advanced options with sensible
-defaults. API dispatch retries transient network, 429, and GitHub 5xx failures
-using the configured retry count and base delay; set these only for
-non-standard worker environments. Set
+defaults. API dispatch retries 429 and 503 responses and connections that never
+opened, using the configured retry count and base delay; set these only for
+non-standard worker environments. After a timeout, a broken connection, or a 500,
+502 or 504, GitHub may have accepted the dispatch, so it is retried only when the
+App holds the job's run claim. Set
 `REVIEWBOT_WORKER_INCLUDE_OUTPUT=true` only for controlled diagnostics; worker
 stdout/stderr summaries are redacted and tail-limited, but they still belong in
 operator-owned logs.
