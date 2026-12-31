@@ -15,8 +15,11 @@ stabilized.
   reason, also when the same delivery arrives again. A dispatch that GitHub may
   have accepted is sent again only when the App holds its run claim, which prevents
   a second review if the worker has the run-control ledger enabled too. A
-  retried comment command keeps its run key, and only one worker can take a run
-  claim before provider work starts.
+  retried comment command keeps its run key, and until a run claim expires only
+  one worker can take it before provider work starts. A delivery can take back a
+  claim that it never recorded as dispatched, two servers cannot take the same
+  inbox row, and a late inbox retry never repeats a job that its worker started.
+  CI now runs the inbox and run-claim SQL on PostgreSQL.
 - Adopted the [Apache License, Version 2.0](LICENSE) and kept the
   [original MIT notice](licenses/MIT.txt) for material published under MIT.
 - Set `enabled: false` in this repository's `.github/6529bot.yml`, so only

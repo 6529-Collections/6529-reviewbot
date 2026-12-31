@@ -14,6 +14,13 @@ npm run check
 npm test
 ```
 
+The run-control database tests need `psql` and a PostgreSQL that may be used for
+tests. They work in a temporary schema and are skipped when no database is set:
+
+```bash
+REVIEWBOT_TEST_DATABASE_URL=postgresql://localhost/postgres node scripts/run-control-database-test.cjs
+```
+
 Create a private release operator workspace before collecting dogfood,
 security-review, cutover, or release-gate evidence:
 

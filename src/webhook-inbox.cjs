@@ -279,6 +279,7 @@ with candidate as (
     and (next_attempt_at is null or next_attempt_at <= now())
   order by updated_at asc, created_at asc
   limit :limit
+  for update skip locked
 ),
 updated as (
   update ${quoteIdent(schema)}.ai_review_webhook_inbox inbox
@@ -387,8 +388,8 @@ function retryJobsFromWebhookResult(result = {}, previousRetryJobs = []) {
   const sentJobs = body.queue?.jobs || [];
   const retries = [
     ...temporaryDispatchFailures(body),
-    ...(body.deniedJobs || []).filter(
-      (job) => job?.runControl?.code === "concurrency_limit_exceeded"
+    ...(body.deniedJobs || []).filter((job) =>
+      ["concurrency_limit_exceeded", "run_control_claim_failed"].includes(job?.runControl?.code)
     ),
   ].map((job) => {
     const previous = previousJobs.find((retry) => isSameLane(retry, job));
@@ -466,6 +467,9 @@ function webhookResultReason(result = {}) {
   const unretried = unretriedDispatchReason(result);
   if (unretried) {
     return unretried;
+  }
+  if (body.runControl?.allowed === false && body.runControl.reason) {
+    return body.runControl.reason;
   }
   if (body.event?.reason) {
     return body.event.reason;

@@ -21,6 +21,7 @@ const { quoteIdent, usageLedgerSettingsFromEnv } = require("./usage-ledger.cjs")
 
 // No worker has taken the claim yet.
 const UNSTARTED_STATUSES = ["claimed", "dispatching", "expired", "dispatch_failed", "dispatch_error"];
+const STARTED_STATUSES = ["running", "completed", "failed"];
 
 function runControlLedgerSettingsFromEnv(env = process.env) {
   const usageSettings = usageLedgerSettingsFromEnv(env);
@@ -38,6 +39,8 @@ function runControlLedgerSettingsFromEnv(env = process.env) {
       60 * 60,
       "REVIEWBOT_RUN_CONTROL_LEDGER_CLAIM_TTL_SECONDS"
     ),
+    // The local adapter runs its jobs while their claims are still `claimed`.
+    reclaimOwn: env.REVIEWBOT_WORKER_ADAPTER !== "local",
   };
 }
 
@@ -59,15 +62,19 @@ async function claimReviewJobWithLedger(settings, job, context = {}, options = {
     assertDataApiSettings(settings, "Run-control ledger");
     const query = buildRunClaimQuery(settings.schema, job, policy, {
       claimTtlSeconds: settings.claimTtlSeconds,
+      reclaimOwn: settings.reclaimOwn,
+      inboxPass: context.inboxPass,
+      uncertainRetry: context.uncertainRetry,
     });
     const execute = options.executeStatement || executeStatement;
     const response = execute(settings, query.sql, query.parameters, {
       tempPrefix: "6529-run-control-",
       maxBuffer: 16 * 1024 * 1024,
     });
-    return runClaimRecordToDecision(response.records?.[0], job, policy);
+    return runClaimRecordToDecision(response.records?.[0], job, policy, context);
   } catch (error) {
-    return unavailableDecision(job, policy, `Run-control claim failed: ${safeError(error)}`);
+    const reason = `Run-control claim failed: ${safeError(error)}`;
+    return { ...unavailableDecision(job, policy, reason), code: "run_control_claim_failed" };
   }
 }
 
@@ -218,12 +225,19 @@ input as (
 caps(scope_type, scope_value, max_concurrent) as (
   ${capSql}
 ),
+blocked as (
+  select 1
+  from ${schemaIdent}.ai_review_run_claims c
+  where c.run_key = :run_key
+    and not ${automaticRetrySql("c", options)}
+),
 duplicate as (
   select c.run_key, c.job_id, c.status, c.created_at
   from ${schemaIdent}.ai_review_run_claims c, input i
   where i.dedupe_enabled
+    and not exists (select 1 from blocked)
     and c.run_key = i.run_key
-    and not ${reclaimableSql("c")}
+    and not ${reclaimableSql("c", options.reclaimOwn)}
     and (
       c.expires_at is null
       or c.expires_at > now()
@@ -241,6 +255,7 @@ active_counts as (
   left join ${schemaIdent}.ai_review_run_claims c
     on c.status in ('claimed', 'dispatching', 'running')
    and (c.expires_at is null or c.expires_at > now())
+   and not (c.run_key = :run_key and ${reclaimableSql("c", options.reclaimOwn)})
    and (
      (caps.scope_type = 'global')
      or (caps.scope_type = 'org' and c.org = caps.scope_value)
@@ -257,6 +272,7 @@ exceeded as (
   select scope_type, scope_value, active, max_concurrent
   from active_counts
   where active >= max_concurrent
+    and not exists (select 1 from blocked)
 ),
 inserted as (
   insert into ${schemaIdent}.ai_review_run_claims (
@@ -317,8 +333,11 @@ inserted as (
     delivery_id = excluded.delivery_id,
     comment_id = excluded.comment_id,
     command_name = excluded.command_name
-  where ${reclaimableSql(`${schemaIdent}.ai_review_run_claims`)}
-     or ${schemaIdent}.ai_review_run_claims.expires_at < now()
+  where (
+      ${reclaimableSql(`${schemaIdent}.ai_review_run_claims`, options.reclaimOwn)}
+      or ${schemaIdent}.ai_review_run_claims.expires_at < now()
+    )
+    and ${automaticRetrySql(`${schemaIdent}.ai_review_run_claims`, options)}
   returning run_key, job_id, status, created_at
 ),
 result as (
@@ -365,6 +384,7 @@ result as (
   where exists (select 1 from exceeded)
     and not exists (select 1 from inserted)
     and not exists (select 1 from duplicate)
+  having count(*) > 0
   union all
   select
     'claim_conflict',
@@ -422,7 +442,7 @@ function assertClaimableJob(job = {}) {
   }
 }
 
-function runClaimRecordToDecision(record, job, policy) {
+function runClaimRecordToDecision(record, job, policy, context = {}) {
   if (!record) {
     return unavailableDecision(job, policy, "Run-control claim returned no result.");
   }
@@ -461,7 +481,13 @@ function runClaimRecordToDecision(record, job, policy) {
       snapshot: { unavailable: false, active },
     });
   }
-  return unavailableDecision(job, policy, "Run-control claim conflicted.");
+  // Without deduplication, another delivery's claim does not stop a new request.
+  if (!policy.dedupeEnabled && !context.inboxPass) {
+    return evaluateRunControl({ job, policy, snapshot: { unavailable: false, active: {} } });
+  }
+  // The claim was read, so unlike a failed lookup this must not be retried.
+  const reason = "Another run holds or has already used the run-control claim.";
+  return { ...unavailableDecision(job, policy, reason), code: "claim_conflict" };
 }
 
 function buildRunClaimStatusUpdate(schema, job, status, options = {}) {
@@ -499,15 +525,33 @@ where run_key = :run_key
 }
 
 // The App saw no worker start, so these claims must not block a retry. A dispatch that GitHub
-// rejected with a 422 keeps its claim until it expires.
-function reclaimableSql(claim) {
+// rejected with a 422 keeps its claim until it expires. A delivery may take back its own claim if the
+// App stopped before it recorded a dispatch.
+function reclaimableSql(claim, reclaimOwn = false) {
   return `(
       ${claim}.status in ('expired', 'dispatch_error')
       or (
         ${claim}.status = 'dispatch_failed'
         and coalesce(${claim}.metadata->>'dispatchRejected', '') <> 'true'
       )
+      ${reclaimOwn ? `or (${claim}.status = 'claimed' and ${ownClaimSql(claim)})` : ""}
     )`;
+}
+
+function ownClaimSql(claim) {
+  return `coalesce(${claim}.delivery_id = cast(:delivery_id as text), false)`;
+}
+
+// An inbox pass never repeats a job that a worker of the same delivery started, however old its claim
+// is. If GitHub may have accepted the first dispatch, only that delivery's unstarted claim can show
+// that no worker has run.
+function automaticRetrySql(claim, { inboxPass, uncertainRetry } = {}) {
+  if (uncertainRetry) {
+    return `(${ownClaimSql(claim)} and ${claim}.status in (${sqlList(UNSTARTED_STATUSES)}))`;
+  }
+  return inboxPass
+    ? `not (${ownClaimSql(claim)} and ${claim}.status in (${sqlList(STARTED_STATUSES)}))`
+    : "true";
 }
 
 function sqlList(values) {

@@ -122,7 +122,8 @@ global advisory lock with finer-grained scope locks behind the same hook.
 Claim implementations must be atomic:
 
 1. Look up or insert the job's `runKey`.
-2. Reject duplicates that are still active or inside the dedupe window.
+2. Reject duplicates that are still active or inside the dedupe window, except
+   the claims described below that a retry may take.
 3. Count active claims for configured scopes.
 4. Reject claims that would exceed a max-concurrent cap.
 5. Insert or update the claim before dispatching the worker.
@@ -152,14 +153,27 @@ slots until the TTL.
 either, because the App saw no worker start. A retry can claim the same `runKey`
 again and dispatch it. The exception is a dispatch that GitHub rejected with a
 422. Its claim stores `dispatchRejected` and still blocks the `runKey` until it
-expires and the dedupe window ends. The App's dispatch result does not replace a claim that
-is already `running`, `completed` or `failed`: GitHub may have accepted a
-dispatch that the App saw fail, and that worker keeps its claim. The exception
-is `warn` mode, which lets a duplicate run: the App opens a `completed` or
-`failed` claim again before it dispatches the duplicate. It does not open a claim
-that is still `running`. An automatic retry never opens one, because an earlier
-attempt may have started a worker, so the worker of such a duplicate may exit
-without a new review. Redeliver a `processed` delivery to run it again.
+expires and the dedupe window ends.
+
+If the App stops between the claim and the dispatch result, or cannot save that
+result, the claim stays `claimed`. The same delivery may take it back, so its
+retry is not lost. The first dispatch may have reached GitHub, or a slow App may
+still be sending it, so the worker needs the run-control ledger too, or it
+cannot stop a second review. The `local`
+adapter has no separate worker, so there a `claimed` claim is not taken back.
+
+The App's dispatch result does not replace a claim that is already `running`,
+`completed` or `failed`: GitHub may have accepted a dispatch that the App saw
+fail, and that worker keeps its claim. The exception is `warn` mode, which lets
+a duplicate run: the App opens a `completed` or `failed` claim again before it
+dispatches the duplicate. It does not open a claim that is still `running`. An
+automatic retry never opens one, because an earlier attempt may have started a
+worker, so the worker of such a duplicate may exit without a new review.
+Redeliver a `processed` delivery to run it again.
+
+An inbox pass never repeats a job that a worker of the same delivery has
+started, however old its claim is. If GitHub may have accepted the first
+dispatch, the pass also needs that delivery's own claim, still without a worker.
 
 The central review-job runner updates `running` before it calls the provider
 worker and then writes `completed` or `failed` when the worker returns. The
@@ -175,12 +189,12 @@ or fails after GitHub has already accepted it, App-side dispatch retries can
 start more than one worker run for the same job and run key. When the
 run-control ledger is enabled, the generic and responsiveness runners move the
 job's claim to `running` and check the prior claim state in one atomic
-statement, before any provider call. Only one worker can take a claim, even
-when the first one starts late. Starting also renews the claim's expiry, so a
-claim that expired while its job was queued still admits only one. Another
-worker that finds the claim `running`, `completed` or `failed` treats itself as
-a duplicate dispatch and exits successfully without calling the provider or
-posting a second review comment.
+statement, before any provider call. Until a claim expires, only one worker can
+take it, even when the first one starts late. Starting also renews the claim's
+expiry, so a claim that expired while its job was queued still admits only one.
+Another worker that finds the claim `running`, `completed` or `failed` treats
+itself as a duplicate dispatch and exits successfully without calling the
+provider or posting a second review comment.
 
 Two cases may still take a `running` or `failed` claim: a re-run of the same
 GitHub Actions run, which keeps its run id, and any worker once the claim has
@@ -215,16 +229,22 @@ dispatch failed for a temporary reason: a network error, a timeout, or a 429,
 attempts the delivery becomes `failed`. Other rejections and `gh` CLI dispatch
 failures are not retried automatically.
 
+A delivery is also retried when the claim lookup failed and the job was held
+back for that reason. `enforce` mode holds back every such job, and `warn` mode
+only a retry. Two servers that poll at the same moment cannot take the same
+delivery.
+
 After a network error, a timeout, or a 500, 502 or 504 response, GitHub may
 still have accepted the dispatch. The App sends such a job again, in the same
 request or from the inbox, only when it holds the job's run claim, and only
 while its `runKey` stays the same. A connection that never opened is not such a
 case, because GitHub got no request. If run control is off, the ledger is
-unavailable, or the PR head moved after a comment command, the job is not
+disabled, or the PR head moved after a comment command, the job is not
 retried. If the review did not run, redeliver the delivery or comment again. A
-redelivery is a new request, so it does not need the same `runKey`. The worker
-must have the run-control ledger enabled too, or the claim does not stop a
-second review.
+redelivery is a new request, so it does not need the same `runKey`. It sends
+all jobs of a finished delivery, so without run claims, reviews that already
+ran are paid for again. The worker must have the run-control ledger enabled
+too, or the claim does not stop a second review.
 
 The delivery row stores which jobs may run again, in `retryJobs` inside
 `normalized_event`. A retry skips the delivery's other jobs, so accepted jobs
@@ -287,6 +307,8 @@ run_control_claimed
 duplicate_run
 concurrency_limit_exceeded
 run_control_snapshot_unavailable
+run_control_claim_failed
+claim_conflict
 ```
 
 ## Preflight

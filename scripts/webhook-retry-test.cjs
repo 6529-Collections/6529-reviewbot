@@ -538,7 +538,7 @@ test("the inbox stores no free text from a command", async () => {
   assert.deepEqual(JSON.parse(state.row.event).command.args, ["general", "wcag", "security"]);
 });
 
-test("only a 422 keeps a later attempt from taking the claim of a failed dispatch", async () => {
+test("only a 422 marks the claim of a failed dispatch as rejected", async () => {
   const { state } = await deliverMixed();
   const claimOf = (kind) => {
     const { status, rejected } = state.claims.find((item) => item.kind === kind);
@@ -547,15 +547,6 @@ test("only a 422 keeps a later attempt from taking the claim of a failed dispatc
   assert.deepEqual(claimOf("general"), ["dispatching", false]);
   assert.deepEqual(claimOf("wcag"), ["dispatch_failed", true]);
   assert.deepEqual(claimOf("security"), ["dispatch_failed", false]);
-
-  const { sql } = runControlLedger.buildRunClaimQuery(
-    "reviewbot",
-    JOB,
-    { mode: "enforce", dedupeEnabled: true, dedupeTtlSeconds: 60, caps: {} }
-  );
-  const reclaimable =
-    /status = 'dispatch_failed'\s+and coalesce\(\S+\.metadata->>'dispatchRejected', ''\) <> 'true'/g;
-  assert.equal(sql.match(reclaimable).length, 2);
 });
 
 test("a dispatch that throws leaves claims that a later attempt can take", async () => {

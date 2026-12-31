@@ -55,6 +55,11 @@ permissions:
   issues: write
   pull-requests: read
 
+# On the whole workflow, so that a run replaced while it waits cannot post a review without results.
+concurrency:
+  group: reviewbot-worker-${{ inputs.run_key }}
+  cancel-in-progress: false
+
 jobs:
   benchmark:
     name: Responsiveness benchmark
@@ -65,9 +70,6 @@ jobs:
       contents: read
       pull-requests: read
     timeout-minutes: ${{ fromJSON(vars.REVIEWBOT_RESPONSIVENESS_TIMEOUT_MINUTES || '20') }}
-    concurrency:
-      group: reviewbot-worker-${{ inputs.run_key }}
-      cancel-in-progress: false
     env:
       TARGET_REPO: ${{ inputs.target_repo }}
       PR_NUMBER: ${{ inputs.pr_number }}

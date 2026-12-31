@@ -506,12 +506,15 @@ async function processNormalizedGitHubWebhook(normalizedEvent, input) {
   // the worker would exit as a duplicate. An automatic retry must not: an earlier dispatch may have run.
   const mayReopenClaims = !normalizedEvent.inboxPass && !normalizedEvent.retryJobs?.length;
   for (const job of admittedJobs) {
+    const uncertainRetry = isUncertainRetry(job, normalizedEvent.retryJobs);
     const runControl = await claimReviewJob(job, {
       event: controlledEvent,
       admission,
       budget,
       configuration,
       policy: runControlPolicy,
+      inboxPass: Boolean(normalizedEvent.inboxPass),
+      uncertainRetry,
       allJobs: budgetedJobs,
       deniedJobs: [...runtimeDeniedJobs, ...deniedJobs],
     });
@@ -519,11 +522,16 @@ async function processNormalizedGitHubWebhook(normalizedEvent, input) {
     runControlledJobs.push(controlledJob);
     if (mayReopenClaims && runControl?.status === "warning") {
       const updateRunClaimStatus = input.updateRunClaimStatus || defaultUpdateRunClaimStatus;
-      await updateRunClaimStatus(controlledJob, "claimed", { reopenClaim: true });
+      const reopened = await updateRunClaimStatus(controlledJob, "claimed", { reopenClaim: true });
+      warnIfClaimUpdateFailed(reopened, controlledJob, "claimed");
     }
-    // Only a claim stops the second worker of a dispatch that GitHub may have accepted.
-    const unprotected =
-      runControl?.status !== "allowed" && isUncertainRetry(job, normalizedEvent.retryJobs);
+    // An earlier attempt may have started a worker, and only a claim stops the second one. So these
+    // retries need a claim in warn mode too. After a failed lookup they wait for the next pass.
+    const mayHaveStarted =
+      uncertainRetry ||
+      (normalizedEvent.inboxPass &&
+        ["claim_conflict", "run_control_claim_failed"].includes(runControl?.code));
+    const unprotected = runControl?.status !== "allowed" && mayHaveStarted;
     if (runControl?.allowed && !unprotected) {
       dispatchableJobs.push(controlledJob);
     } else {
@@ -844,7 +852,7 @@ async function recordRunClaimDispatchStatuses(updateRunClaimStatus, jobs, queueR
     const accepted = hasPerJobResult ? Boolean(result.accepted) : queueResult.accepted !== false;
     const status =
       result?.claimStatus || queueResult.claimStatus || (accepted ? "dispatching" : "dispatch_failed");
-    await updater(job, status, {
+    const updated = await updater(job, status, {
       metadata: {
         queueStatus: queueResult.status || "",
         queueReason: result?.reason || queueResult.reason || "",
@@ -855,6 +863,13 @@ async function recordRunClaimDispatchStatuses(updateRunClaimStatus, jobs, queueR
         dispatchRejected: Boolean(result?.rejected),
       },
     });
+    warnIfClaimUpdateFailed(updated, job, status);
+  }
+}
+
+function warnIfClaimUpdateFailed(result, job, status) {
+  if (result?.error) {
+    console.warn(`run-control claim update to ${status} failed for ${job.id}: ${safeError(result.error)}`);
   }
 }
 

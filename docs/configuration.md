@@ -75,13 +75,14 @@ REVIEWBOT_WEBHOOK_INBOX_BATCH_SIZE=2
 
 When enabled, the App server records a normalized webhook event before PR
 hydration, repository config reads, run-control admission, or worker dispatch.
-Transient hydration failures, run-control concurrency denials, and GitHub Actions
-API dispatches that failed for a temporary reason are marked for retry and
-drained in small batches by the server process. See
-[run-control.md](run-control.md) for which dispatches are retried. The inbox reuses
-`REVIEW_USAGE_*` Data API settings when the inbox-specific database variables
-are blank. Keep `FAIL_CLOSED=false` for production availability unless the
-operator wants webhook delivery to fail whenever the inbox write fails.
+Transient hydration failures, run-control concurrency denials, failed run-claim
+lookups that held a job back, and GitHub Actions API dispatches that failed for a
+temporary reason are marked for retry and drained in small batches by the server
+process. See [run-control.md](run-control.md) for which dispatches are retried.
+The inbox reuses `REVIEW_USAGE_*` Data API settings when the inbox-specific
+database variables are blank. Keep `FAIL_CLOSED=false` for production
+availability unless the operator wants webhook delivery to fail whenever the
+inbox write fails.
 
 ## Admission Policy
 
