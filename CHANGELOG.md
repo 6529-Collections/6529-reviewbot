@@ -8,6 +8,22 @@ stabilized.
 
 ## Unreleased
 
+- Fixed reviews lost after a failed dispatch
+  ([#457](https://github.com/6529-Collections/6529-reviewbot/issues/457)). A
+  failed dispatch no longer counts as a duplicate, unless GitHub rejected it with
+  a 422. The webhook inbox retries only the jobs that failed for a temporary
+  reason, also when the same delivery arrives again. A dispatch that GitHub may
+  have accepted is sent again only when the App holds its run claim. For a claimed
+  job the App sends the new workflow input `claim_required`, and the worker does
+  not start the review unless it gets the claim. If the App uses run control,
+  first update the worker workflows, including copies of the template, and set
+  `REVIEWBOT_RUN_CONTROL_LEDGER_ENABLED=true` for the workers. To roll back, first
+  roll back the App, then the workflows. A retried comment command keeps its run
+  key, and until a run claim expires only one worker can take it before provider
+  work starts. A delivery can take back a claim that it never recorded as
+  dispatched, two servers cannot take the same inbox row, and a late inbox retry
+  does not repeat a run key that its worker started. CI now runs the inbox and
+  run-claim SQL on PostgreSQL.
 - Adopted the [Apache License, Version 2.0](LICENSE) and kept the
   [original MIT notice](licenses/MIT.txt) for material published under MIT.
 - Set `enabled: false` in this repository's `.github/6529bot.yml`, so only

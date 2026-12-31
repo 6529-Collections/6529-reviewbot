@@ -5624,6 +5624,62 @@ assert.equal(duplicateDispatchWorkerResult.accepted, true);
 assert.equal(duplicateDispatchWorkerResult.duplicateDispatchSkipped, true);
 assert.equal(duplicateDispatchWorkerResult.claimStatus, "completed");
 assert.deepEqual(duplicateClaimUpdates, []);
+// A dispatch that timed out can still start a worker late, after a retry sent another one.
+for (const priorStatus of ["running", "failed"]) {
+  const lateWorkerResult = runReviewJobCli.runJobWithClaimStatus(reviewJobs[0], {
+    env: { GITHUB_RUN_ID: "late-run" },
+    runControlSettings: { enabled: true },
+    runReviewJobLocally: () => assert.fail("a late worker must not call the provider"),
+    beginWorkerRunClaim: (_settings, _job, metadata) => {
+      assert.equal(metadata.workflowRunId, "late-run");
+      return { skipped: false, duplicate: true, claimFound: true, priorStatus };
+    },
+    updateWorkerRunClaim: () => assert.fail("a late worker must not change the claim"),
+  });
+  assert.equal(lateWorkerResult.duplicateDispatchSkipped, true);
+  assert.equal(lateWorkerResult.claimStatus, priorStatus);
+}
+const lateResponsivenessDir = fs.mkdtempSync(path.join(os.tmpdir(), "6529-late-responsiveness-"));
+const lateResponsivenessPreload = path.join(lateResponsivenessDir, "preload.cjs");
+fs.writeFileSync(
+  lateResponsivenessPreload,
+  `require("child_process").execFileSync = (file, args) => {
+  if (file === "aws") {
+    return JSON.stringify({ records: [[{ stringValue: "running" }, { booleanValue: false }]] });
+  }
+  throw new Error("unexpected call: " + file);
+};
+globalThis.fetch = () => { throw new Error("unexpected provider call"); };
+`,
+  "utf8"
+);
+const lateResponsivenessResult = childProcess.spawnSync(
+  process.execPath,
+  [
+    "--require",
+    lateResponsivenessPreload,
+    path.resolve(__dirname, "../bin/responsiveness-review.cjs"),
+  ],
+  {
+    cwd: lateResponsivenessDir,
+    encoding: "utf8",
+    env: {
+      PATH: process.env.PATH,
+      SystemRoot: process.env.SystemRoot || "",
+      REVIEWBOT_DATA_API_CLIENT: "aws-cli",
+      REVIEWBOT_RUN_CONTROL_LEDGER_ENABLED: "true",
+      REVIEW_USAGE_AWS_REGION: "us-east-1",
+      REVIEW_USAGE_DB_RESOURCE_ARN: "resource",
+      REVIEW_USAGE_DB_SECRET_ARN: "secret",
+      REVIEW_USAGE_DB_NAME: "reviewbot",
+      REVIEWBOT_JOB_ID: "job-1",
+      REVIEWBOT_RUN_KEY: "run-1",
+    },
+  }
+);
+fs.rmSync(lateResponsivenessDir, { recursive: true, force: true });
+assert.equal(lateResponsivenessResult.status, 0, lateResponsivenessResult.stderr);
+assert.match(lateResponsivenessResult.stdout, /skipping duplicate responsiveness review/);
 const beganClaimUpdates = [];
 const beganDispatchWorkerResult = runReviewJobCli.runJobWithClaimStatus(reviewJobs[0], {
   runControlSettings: { enabled: true },
@@ -6071,6 +6127,25 @@ const runClaimUpdateQuery = runControlLedger.buildRunClaimStatusUpdate(
   { metadata: { queueReason: "closed", ignored: { nested: true } } }
 );
 assert.match(runClaimUpdateQuery.sql, /completed_at/);
+assert.match(
+  runClaimUpdateQuery.sql,
+  /not :dispatch_status or status not in \('running', 'completed', 'failed'\)/
+);
+for (const [status, dispatchStatus] of [
+  ["dispatch_failed", true],
+  ["dispatch_error", true],
+  ["dispatching", true],
+  ["running", false],
+  ["completed", false],
+  ["failed", false],
+]) {
+  assert.equal(
+    runControlLedger
+      .buildRunClaimStatusUpdate("reviewbot", reviewJobs[0], status)
+      .parameters.find((param) => param.name === "dispatch_status").value.booleanValue,
+    dispatchStatus
+  );
+}
 assert.equal(
   runClaimUpdateQuery.parameters.find((param) => param.name === "status").value.stringValue,
   "dispatch_failed"
@@ -6114,7 +6189,6 @@ const runClaimBeginQuery = runControlLedger.buildRunClaimWorkBegin(
   reviewJobs[0],
   { metadata: { worker: "run-review-job" } }
 );
-assert.match(runClaimBeginQuery.sql, /status <> 'completed'/);
 assert.match(runClaimBeginQuery.sql, /ai_review_run_claims/);
 assert.equal(
   runClaimBeginQuery.parameters.find((param) => param.name === "run_key").value.stringValue,
@@ -6142,6 +6216,20 @@ assert.equal(duplicateBeginResult.duplicate, true);
 assert.equal(duplicateBeginResult.claimFound, true);
 assert.equal(duplicateBeginResult.priorStatus, "completed");
 assert.equal(beganRunClaim.options.tempPrefix, "6529-run-control-begin-");
+assert.match(
+  beganRunClaim.sql,
+  /status in \('claimed', 'dispatching', 'expired', 'dispatch_failed', 'dispatch_error'\)/
+);
+assert.match(beganRunClaim.sql, /metadata->>'workflowRunId' = cast\(:workflow_run_id as text\)/);
+// Starting renews the expiry, so a claim that expired in the queue admits one late worker.
+assert.match(
+  beganRunClaim.sql,
+  /expires_at = greatest\(\s*expires_at,\s*now\(\) \+ make_interval\(secs => cast\(:claim_ttl_seconds as integer\)\)/
+);
+assert.equal(
+  beganRunClaim.parameters.find((param) => param.name === "claim_ttl_seconds").value.longValue,
+  runControlLedgerSettings.claimTtlSeconds || 60 * 60
+);
 const startedBeginResult = runControlLedger.beginRunClaimWork(
   runControlLedgerSettings,
   reviewJobs[0],
@@ -9481,6 +9569,67 @@ appServer.handleGitHubWebhook({
       },
     }),
     true
+  );
+  const dispatchResultFor = async (respond, job = forkReviewJob) => ({
+    body: {
+      enqueued: false,
+      event: { reason: "Pull request opened." },
+      queue: await workerAdapter.enqueueReviewJobsWithAdapter([job], {}, {
+        policy: {
+          ...workerAdapter.workerAdapterPolicyFromEnv({
+            REVIEWBOT_WORKER_ADAPTER: "github_actions",
+            REVIEWBOT_WORKER_GITHUB_REPO: "6529-Collections/6529-reviewbot",
+            REVIEWBOT_WORKER_GITHUB_TOKEN: "test-token",
+            REVIEWBOT_WORKER_GITHUB_FETCH_RETRIES: "0",
+          }),
+        },
+        fetchImpl: async () => respond(),
+      }),
+    },
+  });
+  const unavailableDispatch = await dispatchResultFor(() => ({
+    status: 503,
+    text: async () => "unavailable",
+  }));
+  assert.equal(webhookInbox.shouldRetryWebhookResult(unavailableDispatch), true);
+  assert.match(webhookInbox.webhookResultReason(unavailableDispatch), /dispatch failed: 503/);
+  const hangUp = () => {
+    throw new Error("socket hang up");
+  };
+  // GitHub may have accepted this one, so only a job that holds its run claim is retried.
+  const unreachableDispatch = await dispatchResultFor(hangUp);
+  assert.equal(webhookInbox.shouldRetryWebhookResult(unreachableDispatch), false);
+  const claimedForkJob = { ...forkReviewJob, runControl: { status: "allowed" } };
+  assert.equal(
+    webhookInbox.shouldRetryWebhookResult(await dispatchResultFor(hangUp, claimedForkJob)),
+    true
+  );
+  assert.match(webhookInbox.webhookResultReason(unreachableDispatch), /socket hang up/);
+  const rejectedDispatch = await dispatchResultFor(() => ({
+    status: 422,
+    text: async () => "bad ref",
+  }));
+  assert.equal(webhookInbox.shouldRetryWebhookResult(rejectedDispatch), false);
+  inboxCalls.length = 0;
+  await appServer.updateWebhookInboxFromResult(
+    fakeWebhookInbox,
+    { deliveryId: "delivery-dispatch-503" },
+    unavailableDispatch
+  );
+  assert.deepEqual(
+    inboxCalls.map((call) => call.slice(0, 2)),
+    [["retry_pending", "delivery-dispatch-503"]]
+  );
+  inboxCalls.length = 0;
+  await appServer.updateWebhookInboxFromResult(
+    fakeWebhookInbox,
+    { deliveryId: "delivery-dispatch-503" },
+    unavailableDispatch,
+    { attemptCount: 6, maxAttempts: 6 }
+  );
+  assert.deepEqual(
+    inboxCalls.map((call) => call.slice(0, 2)),
+    [["failed", "delivery-dispatch-503"]]
   );
   const inboxProcessed = [];
   let inboxProcessorJobs = null;

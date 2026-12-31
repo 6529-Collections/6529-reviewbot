@@ -361,7 +361,8 @@ Only after command-only reviews are healthy:
    `templates/dogfood-repository-config.yml`.
 3. Keep strict central DB budgets plus repo, requestor, PR, provider, model,
    and review-kind caps.
-4. Enable run-control ledger claims before using `REVIEWBOT_RUN_CONTROL_MODE=enforce`.
+4. Enable run-control ledger claims, for the App and the workers, before using
+   `REVIEWBOT_RUN_CONTROL_MODE=enforce`.
 5. Watch usage summaries, job events, alerts, and PR comment quality.
 
 ## 10. Roll Back

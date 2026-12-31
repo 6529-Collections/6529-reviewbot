@@ -65,8 +65,8 @@ concurrency. It represents active or recently completed job ownership, not
 prompt or provider data. See [run-control.md](run-control.md).
 
 `ai_review_webhook_inbox` stores normalized GitHub delivery metadata before
-hydration so transient GitHub API failures and command-burst backpressure can
-be retried. It does not store raw webhook bodies.
+hydration so transient GitHub API failures, temporary dispatch failures and
+command-burst backpressure can be retried. It does not store raw webhook bodies.
 
 ## Ledger Privacy
 

@@ -63,6 +63,10 @@ const {
   jobEventFromReviewJob,
 } = require("./job-ledger.cjs");
 const {
+  filterRetryJobs,
+  isUncertainRetry,
+  retryJobsFromWebhookResult,
+  unretriedDispatchReason,
   shouldRetryWebhookResult,
   webhookResultReason,
 } = require("./webhook-inbox.cjs");
@@ -243,9 +247,10 @@ async function handleGitHubWebhook(input) {
   assertGitHubWebhookSignature(input.settings.webhookSecret, input.rawBody, input.headers);
 
   const payload = parseWebhookJson(input.rawBody);
-  const normalizedEvent = normalizeGitHubWebhook(input.headers, payload);
+  let normalizedEvent = normalizeGitHubWebhook(input.headers, payload);
   if (input.webhookInbox && normalizedEvent.deliveryId) {
-    await input.webhookInbox.recordReceived(normalizedEvent);
+    const received = await input.webhookInbox.recordReceived(normalizedEvent);
+    normalizedEvent = { ...normalizedEvent, retryJobs: received?.retryJobs };
   }
 
   let result;
@@ -392,6 +397,7 @@ async function processNormalizedGitHubWebhook(normalizedEvent, input) {
     }
     throw error;
   }
+  candidateJobs = filterRetryJobs(candidateJobs, normalizedEvent.retryJobs);
   if (candidateJobs.length === 0) {
     return {
       statusCode: 200,
@@ -496,19 +502,37 @@ async function processNormalizedGitHubWebhook(normalizedEvent, input) {
   const dispatchableJobs = [];
   const claimReviewJob = input.claimReviewJob || defaultClaimReviewJob;
   const runControlPolicy = input.runControlPolicy || runControlPolicyFromEnv();
+  // Warn mode dispatches a job even when its claim is finished. Open that claim before the dispatch, or
+  // the worker would exit as a duplicate. An automatic retry must not: an earlier dispatch may have run.
+  const mayReopenClaims = !normalizedEvent.inboxPass && !normalizedEvent.retryJobs?.length;
   for (const job of admittedJobs) {
+    const uncertainRetry = isUncertainRetry(job, normalizedEvent.retryJobs);
     const runControl = await claimReviewJob(job, {
       event: controlledEvent,
       admission,
       budget,
       configuration,
       policy: runControlPolicy,
+      inboxPass: Boolean(normalizedEvent.inboxPass),
+      uncertainRetry,
       allJobs: budgetedJobs,
       deniedJobs: [...runtimeDeniedJobs, ...deniedJobs],
     });
     const controlledJob = attachRunControlToReviewJob(job, runControl);
     runControlledJobs.push(controlledJob);
-    if (runControl?.allowed) {
+    if (mayReopenClaims && runControl?.status === "warning") {
+      const updateRunClaimStatus = input.updateRunClaimStatus || defaultUpdateRunClaimStatus;
+      const reopened = await updateRunClaimStatus(controlledJob, "claimed", { reopenClaim: true });
+      warnIfClaimUpdateFailed(reopened, controlledJob, "claimed");
+    }
+    // An earlier attempt may have started a worker, and only a claim stops the second one. So these
+    // retries need a claim in warn mode too. After a failed lookup they wait for the next pass.
+    const mayHaveStarted =
+      uncertainRetry ||
+      (normalizedEvent.inboxPass &&
+        ["claim_conflict", "run_control_claim_failed"].includes(runControl?.code));
+    const unprotected = runControl?.status !== "allowed" && mayHaveStarted;
+    if (runControl?.allowed && !unprotected) {
       dispatchableJobs.push(controlledJob);
     } else {
       runControlDeniedJobs.push(controlledJob);
@@ -594,16 +618,23 @@ async function updateWebhookInboxFromResult(webhookInbox, event, result, options
   }
   const reason = webhookResultReason(result);
   if (shouldRetryWebhookResult(result)) {
+    const retryJobs = retryJobsFromWebhookResult(result, event.retryJobs);
     const maxAttempts = options.maxAttempts || webhookInbox.settings?.maxAttempts || 1;
     if (options.attemptCount && options.attemptCount >= maxAttempts) {
-      await webhookInbox.markFailed(deliveryId, reason || "Webhook retry attempts exhausted.");
+      await webhookInbox.markFailed(deliveryId, reason || "Webhook retry attempts exhausted.", { retryJobs });
       return { status: "failed" };
     }
-    await webhookInbox.markRetryPending(deliveryId, reason || "Webhook processing should be retried.");
+    await webhookInbox.markRetryPending(
+      deliveryId,
+      reason || "Webhook processing should be retried.",
+      { retryJobs }
+    );
     return { status: "retry_pending" };
   }
   if (result?.body?.enqueued) {
-    await webhookInbox.markProcessed(deliveryId, { reason: "Review jobs enqueued." });
+    await webhookInbox.markProcessed(deliveryId, {
+      reason: unretriedDispatchReason(result) || "Review jobs enqueued.",
+    });
     return { status: "processed" };
   }
   await webhookInbox.markIgnored(deliveryId, reason || "Webhook did not enqueue review jobs.");
@@ -621,6 +652,7 @@ async function processWebhookInboxOnce(options = {}) {
     const event = {
       ...(delivery.event || {}),
       deliveryId: delivery.deliveryId || delivery.event?.deliveryId,
+      inboxPass: true,
     };
     try {
       const result = await processNormalizedGitHubWebhook(event, options);
@@ -820,7 +852,7 @@ async function recordRunClaimDispatchStatuses(updateRunClaimStatus, jobs, queueR
     const accepted = hasPerJobResult ? Boolean(result.accepted) : queueResult.accepted !== false;
     const status =
       result?.claimStatus || queueResult.claimStatus || (accepted ? "dispatching" : "dispatch_failed");
-    await updater(job, status, {
+    const updated = await updater(job, status, {
       metadata: {
         queueStatus: queueResult.status || "",
         queueReason: result?.reason || queueResult.reason || "",
@@ -828,8 +860,16 @@ async function recordRunClaimDispatchStatuses(updateRunClaimStatus, jobs, queueR
         workflow: result?.workflow || queueResult.workflow || "",
         workflowRepo: result?.workflowRepo || queueResult.workflowRepo || "",
         workflowRef: result?.workflowRef || queueResult.workflowRef || "",
+        dispatchRejected: Boolean(result?.rejected),
       },
     });
+    warnIfClaimUpdateFailed(updated, job, status);
+  }
+}
+
+function warnIfClaimUpdateFailed(result, job, status) {
+  if (result?.error) {
+    console.warn(`run-control claim update to ${status} failed for ${job.id}: ${safeError(result.error)}`);
   }
 }
 

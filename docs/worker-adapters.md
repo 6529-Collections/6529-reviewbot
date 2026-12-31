@@ -125,10 +125,17 @@ provider
 model
 lane
 requestor
+claim_required
 ```
 
 `run_key` is the durable run-control claim key. The central worker uses it to
 mark the claim `running`, then `completed` or `failed`.
+
+`claim_required` is sent, as `true`, only when the job has a run claim. Update
+the worker workflow before the App, because GitHub rejects the dispatch with a
+422 if the workflow does not have this input. The worker starts the review only
+after it has taken that claim, so it needs the run-control ledger. See
+[run-control.md](run-control.md#worker-duplicate-dispatch-guard).
 
 `installation_id` is the target repository's GitHub App installation id. The
 central workflow uses it to mint a short-lived installation token for target

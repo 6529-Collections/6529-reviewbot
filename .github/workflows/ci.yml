@@ -24,5 +24,18 @@ jobs:
           cache: npm
       - name: Install
         run: npm ci
+      - name: Start PostgreSQL for the database tests
+        run: |
+          sudo systemctl start postgresql.service
+          sudo -u postgres psql -v ON_ERROR_STOP=1 <<'SQL'
+          create role reviewbot_test login password 'test'
+            nosuperuser nocreatedb nocreaterole noreplication nobypassrls;
+          create database reviewbot_test;
+          grant create on database reviewbot_test to reviewbot_test;
+          SQL
+      - name: Database tests
+        env:
+          REVIEWBOT_TEST_DATABASE_URL: postgresql://reviewbot_test:test@localhost/reviewbot_test
+        run: node scripts/run-control-database-test.cjs --required
       - name: Release check
         run: npm run release:check

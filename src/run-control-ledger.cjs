@@ -1,5 +1,6 @@
 "use strict";
 
+const crypto = require("crypto");
 const {
   RUN_CONTROL_SCOPES,
   evaluateRunControl,
@@ -19,6 +20,10 @@ const { safeErrorLine } = require("./diagnostics.cjs");
 const { normalizeLedgerMetadata } = require("./ledger-metadata.cjs");
 const { quoteIdent, usageLedgerSettingsFromEnv } = require("./usage-ledger.cjs");
 
+// No worker has taken the claim yet.
+const UNSTARTED_STATUSES = ["claimed", "dispatching", "expired", "dispatch_failed", "dispatch_error"];
+const STARTED_STATUSES = ["running", "completed", "failed"];
+
 function runControlLedgerSettingsFromEnv(env = process.env) {
   const usageSettings = usageLedgerSettingsFromEnv(env);
   return {
@@ -35,6 +40,8 @@ function runControlLedgerSettingsFromEnv(env = process.env) {
       60 * 60,
       "REVIEWBOT_RUN_CONTROL_LEDGER_CLAIM_TTL_SECONDS"
     ),
+    // The local adapter runs its jobs while their claims are still `claimed`.
+    reclaimOwn: env.REVIEWBOT_WORKER_ADAPTER !== "local",
   };
 }
 
@@ -56,6 +63,9 @@ async function claimReviewJobWithLedger(settings, job, context = {}, options = {
     assertDataApiSettings(settings, "Run-control ledger");
     const query = buildRunClaimQuery(settings.schema, job, policy, {
       claimTtlSeconds: settings.claimTtlSeconds,
+      reclaimOwn: settings.reclaimOwn,
+      inboxPass: context.inboxPass,
+      uncertainRetry: context.uncertainRetry,
     });
     const execute = options.executeStatement || executeStatement;
     const response = execute(settings, query.sql, query.parameters, {
@@ -64,7 +74,8 @@ async function claimReviewJobWithLedger(settings, job, context = {}, options = {
     });
     return runClaimRecordToDecision(response.records?.[0], job, policy);
   } catch (error) {
-    return unavailableDecision(job, policy, `Run-control claim failed: ${safeError(error)}`);
+    const reason = `Run-control claim failed: ${safeError(error)}`;
+    return { ...unavailableDecision(job, policy, reason), code: "run_control_claim_failed" };
   }
 }
 
@@ -86,13 +97,36 @@ function updateRunClaimStatus(settings, job, status, options = {}) {
   }
 }
 
+// A job that the App dispatched with a run claim may have a second worker. `unconfirmed` means that
+// this worker cannot tell whether it is the only one, so it must not start the paid work.
 function beginRunClaimWork(settings, job, options = {}) {
+  const begin = takeRunClaim(settings, job, options);
+  return { ...begin, unconfirmed: Boolean(job.claimRequired) && !begin.claimFound };
+}
+
+function unconfirmedClaimReason(begin) {
+  const cause = begin.error
+    ? "the claim lookup failed"
+    : begin.skipped
+      ? "REVIEWBOT_RUN_CONTROL_LEDGER_ENABLED is not true for this worker"
+      : "the claim was not found";
+  return `This job needs its run claim, but ${cause}. The review did not start.`;
+}
+
+function takeRunClaim(settings, job, options) {
   if (!settings.enabled) {
     return { skipped: true, duplicate: false, claimFound: false };
   }
   try {
     assertDataApiSettings(settings, "Run-control ledger");
-    const query = buildRunClaimWorkBegin(settings.schema, job, options);
+    // The AWS CLI may send the statement twice. With a run id, the second one still finds its own claim.
+    const workflowRunId =
+      options.metadata?.workflowRunId || `local-${crypto.randomBytes(8).toString("hex")}`;
+    const query = buildRunClaimWorkBegin(settings.schema, job, {
+      claimTtlSeconds: settings.claimTtlSeconds,
+      ...options,
+      metadata: { ...options.metadata, workflowRunId },
+    });
     const execute = options.executeStatement || executeStatement;
     const response = execute(settings, query.sql, query.parameters, {
       tempPrefix: "6529-run-control-begin-",
@@ -110,8 +144,21 @@ function beginRunClaimWork(settings, job, options = {}) {
   }
 }
 
+// One worker per claim: a second dispatch of the same job finds it taken, even when the first
+// worker starts late. Starting renews the expiry, or a claim that expired in the queue would stay
+// open to every later worker. Re-running the same workflow run keeps its id and may continue. With
+// `rerunCompleted`, it may also repeat work that completed.
 function buildRunClaimWorkBegin(schema, job, options = {}) {
   assertClaimableJob(job);
+  const claimTtlSeconds = positiveInteger(
+    options.claimTtlSeconds || 60 * 60,
+    "claimTtlSeconds"
+  );
+  const workflowRunId = String(options.metadata?.workflowRunId || "");
+  const sameRunSql = `(
+        cast(:workflow_run_id as text) <> ''
+        and metadata->>'workflowRunId' = cast(:workflow_run_id as text)
+      )`;
   return {
     sql: `
 with existing as (
@@ -124,9 +171,20 @@ updated as (
   set
     status = 'running',
     updated_at = now(),
+    expires_at = greatest(
+      expires_at,
+      now() + make_interval(secs => cast(:claim_ttl_seconds as integer))
+    ),
     metadata = metadata || cast(:metadata as jsonb)
   where run_key = :run_key
-    and status <> 'completed'
+    and (
+      status in (${sqlList(UNSTARTED_STATUSES)})
+      or (status in ('running', 'failed') and expires_at < now())
+      or (
+        status in (${sqlList(["running", "failed", ...(options.rerunCompleted ? ["completed"] : [])])})
+        and ${sameRunSql}
+      )
+    )
   returning run_key
 )
 select existing.status, exists (select 1 from updated) as started
@@ -134,7 +192,12 @@ from existing
 `,
     parameters: [
       stringParam("run_key", job.runKey),
-      stringParam("metadata", JSON.stringify(safeMetadata(options.metadata))),
+      stringParam("workflow_run_id", workflowRunId),
+      longParam("claim_ttl_seconds", claimTtlSeconds),
+      stringParam(
+        "metadata",
+        JSON.stringify(safeMetadata({ ...options.metadata, workflowRunId }))
+      ),
     ],
   };
 }
@@ -183,12 +246,19 @@ input as (
 caps(scope_type, scope_value, max_concurrent) as (
   ${capSql}
 ),
+blocked as (
+  select 1
+  from ${schemaIdent}.ai_review_run_claims c
+  where c.run_key = :run_key
+    and not ${automaticRetrySql("c", options)}
+),
 duplicate as (
   select c.run_key, c.job_id, c.status, c.created_at
   from ${schemaIdent}.ai_review_run_claims c, input i
   where i.dedupe_enabled
+    and not exists (select 1 from blocked)
     and c.run_key = i.run_key
-    and c.status <> 'expired'
+    and not ${reclaimableSql("c", options.reclaimOwn)}
     and (
       c.expires_at is null
       or c.expires_at > now()
@@ -206,6 +276,7 @@ active_counts as (
   left join ${schemaIdent}.ai_review_run_claims c
     on c.status in ('claimed', 'dispatching', 'running')
    and (c.expires_at is null or c.expires_at > now())
+   and not (c.run_key = :run_key and ${reclaimableSql("c", options.reclaimOwn)})
    and (
      (caps.scope_type = 'global')
      or (caps.scope_type = 'org' and c.org = caps.scope_value)
@@ -222,6 +293,7 @@ exceeded as (
   select scope_type, scope_value, active, max_concurrent
   from active_counts
   where active >= max_concurrent
+    and not exists (select 1 from blocked)
 ),
 inserted as (
   insert into ${schemaIdent}.ai_review_run_claims (
@@ -282,8 +354,11 @@ inserted as (
     delivery_id = excluded.delivery_id,
     comment_id = excluded.comment_id,
     command_name = excluded.command_name
-  where ${schemaIdent}.ai_review_run_claims.status = 'expired'
-     or ${schemaIdent}.ai_review_run_claims.expires_at < now()
+  where (
+      ${reclaimableSql(`${schemaIdent}.ai_review_run_claims`, options.reclaimOwn)}
+      or ${schemaIdent}.ai_review_run_claims.expires_at < now()
+    )
+    and ${automaticRetrySql(`${schemaIdent}.ai_review_run_claims`, options)}
   returning run_key, job_id, status, created_at
 ),
 result as (
@@ -315,7 +390,7 @@ result as (
   union all
   select
     'concurrency_limit_exceeded',
-    null,
+    (select c.run_key from ${schemaIdent}.ai_review_run_claims c where c.run_key = :run_key),
     null,
     null,
     null,
@@ -330,6 +405,7 @@ result as (
   where exists (select 1 from exceeded)
     and not exists (select 1 from inserted)
     and not exists (select 1 from duplicate)
+  having count(*) > 0
   union all
   select
     'claim_conflict',
@@ -420,38 +496,94 @@ function runClaimRecordToDecision(record, job, policy) {
       active[runControlScopeKey(exceeded.scopeType, exceeded.scopeValue)] =
         Number(exceeded.active || 0);
     }
-    return evaluateRunControl({
+    const decision = evaluateRunControl({
       job,
       policy,
       snapshot: { unavailable: false, active },
     });
+    // The job can be over a cap because an earlier dispatch of it holds the claim.
+    return { ...decision, hasClaim: Boolean(fieldValue(record[1])) };
   }
-  return unavailableDecision(job, policy, "Run-control claim conflicted.");
+  // The claim was read, so unlike a failed lookup this must not be retried.
+  const reason = "Another run holds or has already used the run-control claim.";
+  const conflict = { ...unavailableDecision(job, policy, reason), code: "claim_conflict" };
+  // Without deduplication, another delivery's claim does not stop a new request. The warning makes the
+  // App open a finished claim again, so that the worker can take it.
+  return policy.dedupeEnabled ? conflict : { ...conflict, status: "warning", allowed: true };
 }
 
 function buildRunClaimStatusUpdate(schema, job, status, options = {}) {
   assertClaimableJob(job);
   const normalizedStatus = claimStatus(status);
+  const dispatchStatus = UNSTARTED_STATUSES.includes(normalizedStatus);
   return {
     sql: `
 update ${quoteIdent(schema)}.ai_review_run_claims
 set
   status = :status,
   updated_at = now(),
+  -- The delivery that opens a finished claim owns its next run.
+  delivery_id = case
+    when :reopen_claim and status in ('completed', 'failed') then cast(:delivery_id as text)
+    else delivery_id
+  end,
   completed_at = case
     when :terminal_status then coalesce(completed_at, now())
     else completed_at
   end,
   metadata = metadata || cast(:metadata as jsonb)
 where run_key = :run_key
+  and (
+    not :dispatch_status or status not in ('running', 'completed', 'failed')
+    or (:reopen_claim and status <> 'running')
+  )
 `,
     parameters: [
       stringParam("status", normalizedStatus),
+      // A worker can start before the App records how the dispatch went. Its
+      // status wins, so a retry or a second dispatch does not run the job twice.
+      boolParam("dispatch_status", dispatchStatus),
+      boolParam("reopen_claim", Boolean(options.reopenClaim)),
+      stringOrNullParam("delivery_id", job.deliveryId),
       boolParam("terminal_status", isTerminalClaimStatus(normalizedStatus)),
       stringParam("metadata", JSON.stringify(safeMetadata(options.metadata))),
       stringParam("run_key", job.runKey),
     ],
   };
+}
+
+// The App saw no worker start, so these claims must not block a retry. A dispatch that GitHub
+// rejected with a 422 keeps its claim until it expires. A delivery may take back its own claim if the
+// App stopped before it recorded a dispatch.
+function reclaimableSql(claim, reclaimOwn = false) {
+  return `(
+      ${claim}.status in ('expired', 'dispatch_error')
+      or (
+        ${claim}.status = 'dispatch_failed'
+        and coalesce(${claim}.metadata->>'dispatchRejected', '') <> 'true'
+      )
+      ${reclaimOwn ? `or (${claim}.status = 'claimed' and ${ownClaimSql(claim)})` : ""}
+    )`;
+}
+
+function ownClaimSql(claim) {
+  return `coalesce(${claim}.delivery_id = cast(:delivery_id as text), false)`;
+}
+
+// An inbox pass never repeats a job that a worker of the same delivery started, however old its claim
+// is. If GitHub may have accepted the first dispatch, only that delivery's unstarted claim can show
+// that no worker has run.
+function automaticRetrySql(claim, { inboxPass, uncertainRetry } = {}) {
+  if (uncertainRetry) {
+    return `(${ownClaimSql(claim)} and ${claim}.status in (${sqlList(UNSTARTED_STATUSES)}))`;
+  }
+  return inboxPass
+    ? `not (${ownClaimSql(claim)} and ${claim}.status in (${sqlList(STARTED_STATUSES)}))`
+    : "true";
+}
+
+function sqlList(values) {
+  return values.map((value) => `'${value}'`).join(", ");
 }
 
 function cappedScopes(subject, policy) {
@@ -501,7 +633,10 @@ function isTerminalClaimStatus(status) {
 }
 
 function safeMetadata(metadata = {}) {
-  return normalizeLedgerMetadata(metadata, { includeNull: false, maxStringChars: 1000 });
+  const safe = normalizeLedgerMetadata(metadata, { includeNull: false, maxStringChars: 1000 });
+  // The worker finds its own claim by this id, and redaction would take 12 digits for an AWS account.
+  const workflowRunId = String(metadata.workflowRunId || "");
+  return /^\d+$/.test(workflowRunId) ? { ...safe, workflowRunId } : safe;
 }
 
 function parseBool(value) {
@@ -568,5 +703,6 @@ module.exports = {
   claimReviewJobWithLedger,
   runClaimRecordToDecision,
   runControlLedgerSettingsFromEnv,
+  unconfirmedClaimReason,
   updateRunClaimStatus,
 };

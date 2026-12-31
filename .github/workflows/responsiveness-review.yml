@@ -48,12 +48,20 @@ on:
       requestor:
         required: false
         type: string
+      claim_required:
+        required: false
+        type: string
 
 permissions:
   contents: read
   id-token: write
   issues: write
   pull-requests: read
+
+# On the whole workflow, so that a run replaced while it waits cannot post a review without results.
+concurrency:
+  group: reviewbot-worker-${{ inputs.run_key }}
+  cancel-in-progress: false
 
 jobs:
   benchmark:
@@ -65,9 +73,6 @@ jobs:
       contents: read
       pull-requests: read
     timeout-minutes: ${{ fromJSON(vars.REVIEWBOT_RESPONSIVENESS_TIMEOUT_MINUTES || '20') }}
-    concurrency:
-      group: reviewbot-worker-${{ inputs.run_key }}
-      cancel-in-progress: false
     env:
       TARGET_REPO: ${{ inputs.target_repo }}
       PR_NUMBER: ${{ inputs.pr_number }}
@@ -367,6 +372,7 @@ jobs:
           PR_HEAD_REPO: ${{ inputs.head_repo }}
           REVIEWBOT_JOB_ID: ${{ inputs.job_id }}
           REVIEWBOT_RUN_KEY: ${{ inputs.run_key }}
+          REVIEWBOT_CLAIM_REQUIRED: ${{ inputs.claim_required }}
           REVIEWBOT_REQUESTOR: ${{ inputs.requestor }}
           REVIEWBOT_WORKFLOW_JOB: responsiveness-review
           REVIEWBOT_RESPONSIVENESS_WORKSPACE: ${{ github.workspace }}/.reviewbot-responsiveness
@@ -392,6 +398,7 @@ jobs:
           REVIEW_USAGE_DB_NAME: ${{ vars.REVIEW_USAGE_DB_NAME }}
           REVIEW_USAGE_DB_SCHEMA: ${{ vars.REVIEW_USAGE_DB_SCHEMA }}
           REVIEWBOT_RUN_CONTROL_LEDGER_ENABLED: ${{ vars.REVIEWBOT_RUN_CONTROL_LEDGER_ENABLED || 'false' }}
+          REVIEWBOT_RUN_CONTROL_LEDGER_CLAIM_TTL_SECONDS: ${{ vars.REVIEWBOT_RUN_CONTROL_LEDGER_CLAIM_TTL_SECONDS || '3600' }}
           REVIEWBOT_RUN_CONTROL_LEDGER_AWS_REGION: ${{ vars.REVIEWBOT_RUN_CONTROL_LEDGER_AWS_REGION || vars.REVIEW_USAGE_AWS_REGION }}
           REVIEWBOT_RUN_CONTROL_LEDGER_DB_RESOURCE_ARN: ${{ vars.REVIEWBOT_RUN_CONTROL_LEDGER_DB_RESOURCE_ARN || vars.REVIEW_USAGE_DB_RESOURCE_ARN }}
           REVIEWBOT_RUN_CONTROL_LEDGER_DB_SECRET_ARN: ${{ vars.REVIEWBOT_RUN_CONTROL_LEDGER_DB_SECRET_ARN || vars.REVIEW_USAGE_DB_SECRET_ARN }}

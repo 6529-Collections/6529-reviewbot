@@ -67,6 +67,9 @@ on:
       requestor:
         required: false
         type: string
+      claim_required:
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -138,6 +141,7 @@ jobs:
           MODEL: ${{ inputs.model }}
           LANE: ${{ inputs.lane }}
           REQUESTOR: ${{ inputs.requestor }}
+          CLAIM_REQUIRED: ${{ inputs.claim_required }}
         run: |
           node <<'NODE'
           const fs = require("fs");
@@ -159,6 +163,7 @@ jobs:
                 model: process.env.MODEL,
                 lane: process.env.LANE,
                 requestor: process.env.REQUESTOR || "",
+                claimRequired: process.env.CLAIM_REQUIRED === "true",
               },
               null,
               2
@@ -183,6 +188,7 @@ jobs:
           REVIEW_USAGE_DB_NAME: ${{ vars.REVIEW_USAGE_DB_NAME }}
           REVIEW_USAGE_DB_SCHEMA: ${{ vars.REVIEW_USAGE_DB_SCHEMA }}
           REVIEWBOT_RUN_CONTROL_LEDGER_ENABLED: ${{ vars.REVIEWBOT_RUN_CONTROL_LEDGER_ENABLED || 'false' }}
+          REVIEWBOT_RUN_CONTROL_LEDGER_CLAIM_TTL_SECONDS: ${{ vars.REVIEWBOT_RUN_CONTROL_LEDGER_CLAIM_TTL_SECONDS || '3600' }}
           REVIEWBOT_RUN_CONTROL_LEDGER_AWS_REGION: ${{ vars.REVIEWBOT_RUN_CONTROL_LEDGER_AWS_REGION || vars.REVIEW_USAGE_AWS_REGION }}
           REVIEWBOT_RUN_CONTROL_LEDGER_DB_RESOURCE_ARN: ${{ vars.REVIEWBOT_RUN_CONTROL_LEDGER_DB_RESOURCE_ARN || vars.REVIEW_USAGE_DB_RESOURCE_ARN }}
           REVIEWBOT_RUN_CONTROL_LEDGER_DB_SECRET_ARN: ${{ vars.REVIEWBOT_RUN_CONTROL_LEDGER_DB_SECRET_ARN || vars.REVIEW_USAGE_DB_SECRET_ARN }}

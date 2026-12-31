@@ -2,6 +2,7 @@
 
 const { executeStatement, fieldValue, stringParam, longParam } = require("./data-api.cjs");
 const { safeErrorLine } = require("./diagnostics.cjs");
+const { REVIEW_KINDS } = require("./github-webhook.cjs");
 const { quoteIdent, usageLedgerSettingsFromEnv } = require("./usage-ledger.cjs");
 
 const RETRYABLE_STATUSES = ["received", "retry_pending", "processing"];
@@ -67,10 +68,13 @@ function createWebhookInbox(settings = webhookInboxSettingsFromEnv(), options = 
     settings,
     recordReceived(event) {
       return safeWrite(
-        () => execute(settings, ...queryArgs(buildReceivedUpsert(settings.schema, event, settings.retryDelaySeconds)), {
-          tempPrefix: "6529-webhook-inbox-received-",
-          maxBuffer: 16 * 1024 * 1024,
-        }),
+        () => {
+          const response = execute(settings, ...queryArgs(buildReceivedUpsert(settings.schema, event, settings.retryDelaySeconds)), {
+            tempPrefix: "6529-webhook-inbox-received-",
+            maxBuffer: 16 * 1024 * 1024,
+          });
+          return { retryJobs: parseJson(fieldValue(response?.records?.[0]?.[0])) };
+        },
         {}
       );
     },
@@ -104,17 +108,19 @@ function createWebhookInbox(settings = webhookInboxSettingsFromEnv(), options = 
           reason,
           lastError: reason,
           nextAttemptAt: `now() + make_interval(secs => ${Number(retryDelaySeconds)})`,
+          retryJobs: options.retryJobs,
         })), { tempPrefix: "6529-webhook-inbox-retry-" }),
         {}
       );
     },
-    markFailed(deliveryId, reason = "") {
+    markFailed(deliveryId, reason = "", options = {}) {
       return safeWrite(
         () => execute(settings, ...queryArgs(buildStatusUpdate(settings.schema, deliveryId, {
           status: "failed",
           reason,
           lastError: reason,
           nextAttemptAt: null,
+          retryJobs: options.retryJobs,
         })), { tempPrefix: "6529-webhook-inbox-failed-" }),
         {}
       );
@@ -141,6 +147,9 @@ function createWebhookInbox(settings = webhookInboxSettingsFromEnv(), options = 
   };
 }
 
+// A delivery can arrive again under the same id. Until it is finished, its retry list stays in the
+// row and is returned, so the redelivery runs only the jobs that may still run. A processed or
+// ignored delivery starts over with all its jobs. Those and failed ones get new attempts.
 function buildReceivedUpsert(schema, event = {}, retryDelaySeconds = DEFAULT_RETRY_DELAY_SECONDS) {
   const deliveryId = requiredDeliveryId(event);
   const normalized = normalizeInboxEvent(event);
@@ -182,7 +191,20 @@ on conflict (delivery_id) do update set
   comment_id = excluded.comment_id,
   actor = excluded.actor,
   installation_id = excluded.installation_id,
-  normalized_event = excluded.normalized_event,
+  normalized_event = case
+    when ${quoteIdent(schema)}.ai_review_webhook_inbox.status in ('processed', 'ignored')
+      then excluded.normalized_event
+    else excluded.normalized_event || jsonb_strip_nulls(jsonb_build_object(
+      'retryJobs', (
+        select jsonb_agg(job - 'runKey' - 'manual')
+        from jsonb_array_elements(${quoteIdent(schema)}.ai_review_webhook_inbox.normalized_event->'retryJobs') as job
+      )
+    ))
+  end,
+  attempt_count = case
+    when ${quoteIdent(schema)}.ai_review_webhook_inbox.status in ('processed', 'ignored', 'failed') then 0
+    else ${quoteIdent(schema)}.ai_review_webhook_inbox.attempt_count
+  end,
   reason = excluded.reason,
   next_attempt_at = case
     when ${quoteIdent(schema)}.ai_review_webhook_inbox.status in ('processed', 'ignored')
@@ -194,6 +216,7 @@ on conflict (delivery_id) do update set
       then ${quoteIdent(schema)}.ai_review_webhook_inbox.status
     else 'received'
   end
+returning (normalized_event->'retryJobs')::text
 `,
     parameters: [
       stringParam("delivery_id", deliveryId),
@@ -216,6 +239,8 @@ function buildStatusUpdate(schema, deliveryId, update = {}) {
     : update.nextAttemptAt === null
       ? "null"
       : "next_attempt_at";
+  // Without a new list, a list stored by an earlier attempt stays in place.
+  const retryJobs = update.retryJobs || [];
   return {
     sql: `
 update ${quoteIdent(schema)}.ai_review_webhook_inbox
@@ -223,7 +248,11 @@ set
   status = :status,
   updated_at = now(),
   processed_at = case when :terminal_status then coalesce(processed_at, now()) else processed_at end,
-  next_attempt_at = ${nextAttemptSql},
+  next_attempt_at = ${nextAttemptSql},${
+    retryJobs.length
+      ? "\n  normalized_event = normalized_event || jsonb_build_object('retryJobs', cast(:retry_jobs as jsonb)),"
+      : ""
+  }
   reason = :reason,
   last_error = :last_error
 where delivery_id = :delivery_id
@@ -234,6 +263,7 @@ where delivery_id = :delivery_id
       boolParam("terminal_status", ["processed", "ignored", "failed"].includes(update.status)),
       stringOrNullParam("reason", update.reason),
       stringOrNullParam("last_error", update.lastError),
+      ...(retryJobs.length ? [stringParam("retry_jobs", JSON.stringify(retryJobs))] : []),
     ],
   };
 }
@@ -249,6 +279,7 @@ with candidate as (
     and (next_attempt_at is null or next_attempt_at <= now())
   order by updated_at asc, created_at asc
   limit :limit
+  for update skip locked
 ),
 updated as (
   update ${quoteIdent(schema)}.ai_review_webhook_inbox inbox
@@ -324,7 +355,15 @@ function normalizeInboxEvent(event = {}) {
     baseRepoFullName: boundedString(event.baseRepoFullName),
     draft: Boolean(event.draft),
     commentId: nullableNumber(event.commentId),
-    commandName: boundedString(event.commandName),
+    command: event.command?.name
+      ? {
+          name: boundedString(event.command.name),
+          // Anything else after the command is free text and may be private.
+          args: (Array.isArray(event.command.args) ? event.command.args : [])
+            .filter((arg) => arg === "all" || REVIEW_KINDS.includes(arg))
+            .slice(0, 16),
+        }
+      : null,
     reviewKinds: Array.isArray(event.reviewKinds)
       ? event.reviewKinds.map((kind) => boundedString(kind)).filter(Boolean).slice(0, 16)
       : [],
@@ -337,22 +376,118 @@ function shouldRetryWebhookResult(result = {}) {
   if (event.retryable) {
     return true;
   }
-  const deniedJobs = body.deniedJobs || [];
-  return deniedJobs.some(
-    (job) => job?.runControl?.code === "concurrency_limit_exceeded"
+  return retryJobsFromWebhookResult(result).length > 0;
+}
+
+// The jobs that may run again. Accepted jobs and permanent rejections are left out. A `runKey` marks a job
+// that GitHub may already have accepted, so an inbox pass needs that key's claim to run it again. With
+// `manual`, no inbox pass may run it, only a redelivery. The list is empty when nothing can retry by itself.
+function retryJobsFromWebhookResult(result = {}, previousRetryJobs = []) {
+  const body = result.body || {};
+  const previousJobs = Array.isArray(previousRetryJobs) ? previousRetryJobs : [];
+  const sentJobs = body.queue?.jobs || [];
+  const retries = [
+    ...temporaryDispatchFailures(body),
+    ...(body.deniedJobs || []).filter((job) =>
+      ["concurrency_limit_exceeded", "run_control_claim_failed"].includes(job?.runControl?.code)
+    ),
+  ].map((job) => {
+    const previous = previousJobs.find((retry) => isSameLane(retry, job));
+    const jobRunKey = boundedString(job.runKey || job.runControl?.runKey);
+    const uncertain = job.uncertainRunKey || previous?.runKey;
+    return retryJob(job, uncertain ? { runKey: jobRunKey } : {});
+  });
+  if (retries.length === 0) {
+    return [];
+  }
+  const manual = [
+    ...sentJobs.filter(isUnretriedDispatch).map((job) => ({ ...job, runKey: job.uncertainRunKey })),
+    ...previousJobs.filter((retry) => retry.runKey && !sentJobs.some((job) => isSameLane(retry, job))),
+  ].filter((job) => !retries.some((retry) => isSameLane(retry, job)));
+  return [
+    ...retries,
+    ...manual.map((job) => retryJob(job, { runKey: boundedString(job.runKey), manual: true })),
+  ];
+}
+
+function retryJob(job, extra) {
+  return {
+    reviewKind: boundedString(job.reviewKind),
+    provider: boundedString(job.provider),
+    model: boundedString(job.model),
+    ...extra,
+  };
+}
+
+// GitHub may have accepted this dispatch, and no run claim protects a retry.
+function isUnretriedDispatch(job) {
+  return !job.accepted && !job.retryable && Boolean(job.uncertainRunKey);
+}
+
+function temporaryDispatchFailures(body = {}) {
+  return (body.queue?.jobs || []).filter((job) => !job.accepted && job.retryable);
+}
+
+// Matches on kind and lane, because the PR head can move before the retry. A stored run key must match
+// too: a new key would not find the claim of a dispatch that GitHub may have accepted. Receiving the
+// delivery again removes the stored keys, because it is a new request.
+function filterRetryJobs(jobs, retryJobs) {
+  if (!Array.isArray(retryJobs) || retryJobs.length === 0) {
+    return jobs;
+  }
+  return jobs.filter((job) =>
+    retryJobs.some(
+      (retry) =>
+        isSameLane(retry, job) && !retry.manual && (!retry.runKey || retry.runKey === job.runKey)
+    )
+  );
+}
+
+// True when the stored list says that GitHub may have accepted this job already.
+function isUncertainRetry(job, retryJobs) {
+  return (
+    Array.isArray(retryJobs) && retryJobs.some((retry) => retry.runKey && isSameLane(retry, job))
+  );
+}
+
+function isSameLane(retry, job) {
+  return (
+    retry.reviewKind === job.reviewKind &&
+    retry.provider === job.provider &&
+    retry.model === job.model
   );
 }
 
 function webhookResultReason(result = {}) {
   const body = result.body || {};
+  const [dispatchFailure] = temporaryDispatchFailures(body);
+  if (dispatchFailure?.reason) {
+    return dispatchFailure.reason;
+  }
+  const unretried = unretriedDispatchReason(result);
+  if (unretried) {
+    return unretried;
+  }
+  if (body.runControl?.allowed === false && body.runControl.reason) {
+    return body.runControl.reason;
+  }
+  // Warn mode allows the batch as a whole, but may still hold back a retry.
+  const held = (body.deniedJobs || []).find((job) => job?.runControl?.code);
+  if (held) {
+    return `Run control held back ${held.reviewKind}: ${held.runControl.code}`;
+  }
   if (body.event?.reason) {
     return body.event.reason;
   }
   if (body.runControl?.reason) {
     return body.runControl.reason;
   }
-  const denied = (body.deniedJobs || []).find((job) => job?.runControl?.code);
-  return denied?.runControl?.code || body.queue?.reason || "";
+  return body.queue?.reason || "";
+}
+
+function unretriedDispatchReason(result = {}) {
+  const job = (result.body?.queue?.jobs || []).find(isUnretriedDispatch);
+  return job ? `Not retried, because GitHub may have accepted ${job.reviewKind}: ${job.reason}` : "";
 }
 
 function requiredDeliveryId(event = {}) {
@@ -447,7 +582,11 @@ function safeError(error) {
 module.exports = {
   assertWebhookInboxConfigured,
   createWebhookInbox,
+  filterRetryJobs,
+  isUncertainRetry,
   normalizeInboxEvent,
+  retryJobsFromWebhookResult,
+  unretriedDispatchReason,
   shouldRetryWebhookResult,
   webhookInboxSettingsFromEnv,
   webhookResultReason,

@@ -274,6 +274,13 @@ async function dispatchReviewJobToGitHubActionsApi(job, options = {}) {
 
   const fields = githubWorkflowFields(job);
   const workflow = githubWorkflowForJob(job, policy);
+  // GitHub may have accepted an uncertain dispatch. Only a run claim stops its second worker, so
+  // send it again, here or from the inbox, only with a claim, and only for the same run key.
+  const attempts = { uncertain: false, claimed: job.runControl?.status === "allowed" };
+  const retryFields = (retryable) => ({
+    retryable: retryable && maySendAgain(attempts),
+    uncertainRunKey: attempts.uncertain ? job.runKey : "",
+  });
   const url =
     `${policy.githubApiUrl}/repos/${repoPath}/actions/workflows/` +
     `${encodeURIComponent(workflow)}/dispatches`;
@@ -291,12 +298,14 @@ async function dispatchReviewJobToGitHubActionsApi(job, options = {}) {
         ref: policy.githubRef,
         inputs: fields,
       }),
-    });
+    }, attempts);
     const bodyText = await safeResponseText(response);
     return workerResult(job, response.status === 204, {
       adapter: "github_actions",
       dispatchMode: "api",
       statusCode: response.status,
+      ...retryFields(isRetryableGitHubStatus(response.status)),
+      rejected: response.status === 422,
       reason:
         response.status === 204
           ? ""
@@ -309,6 +318,7 @@ async function dispatchReviewJobToGitHubActionsApi(job, options = {}) {
     return workerResult(job, false, {
       adapter: "github_actions",
       dispatchMode: "api",
+      ...retryFields(true),
       reason: safeError(error),
       workflow,
       workflowRepo: policy.githubRepo,
@@ -340,6 +350,16 @@ function jobEnv(job) {
   };
 }
 
+// A job with a claim may be sent twice, so its worker must confirm the claim before it starts. In warn
+// mode, or with dedupe off, the claim can come from an earlier dispatch of the same run key.
+function hasRunClaim(job) {
+  return (
+    job.runControl?.status === "allowed" ||
+    job.runControl?.hasClaim ||
+    ["duplicate_run", "claim_conflict"].includes(job.runControl?.code)
+  );
+}
+
 function githubWorkflowFields(job) {
   assertReviewJob(job);
   if (!job.installationId) {
@@ -360,6 +380,9 @@ function githubWorkflowFields(job) {
     model: job.model,
     lane: job.lane || "",
     requestor: job.requestor || "",
+    // Left out for a job without a claim, because GitHub rejects an input that an older workflow does
+    // not have.
+    ...(hasRunClaim(job) ? { claim_required: "true" } : {}),
   };
 }
 
@@ -419,6 +442,7 @@ function assertReviewJob(job) {
 function workerResult(job, accepted, extra = {}) {
   return {
     jobId: job.id,
+    runKey: job.runKey || "",
     reviewKind: job.reviewKind,
     provider: job.provider,
     model: job.model,
@@ -504,7 +528,7 @@ async function safeResponseText(response) {
   }
 }
 
-async function githubApiFetchWithRetry(fetchImpl, policy, url, options = {}) {
+async function githubApiFetchWithRetry(fetchImpl, policy, url, options, attempts) {
   const maxAttempts = (policy.githubFetchRetries || 0) + 1;
   let lastError;
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
@@ -515,19 +539,41 @@ async function githubApiFetchWithRetry(fetchImpl, policy, url, options = {}) {
         options,
         policy.githubFetchTimeoutMs
       );
-      if (!isRetryableGitHubStatus(response.status) || attempt >= maxAttempts) {
+      if ([500, 502, 504].includes(response.status)) {
+        attempts.uncertain = true;
+      }
+      if (
+        !isRetryableGitHubStatus(response.status) ||
+        attempt >= maxAttempts ||
+        !maySendAgain(attempts)
+      ) {
         return response;
       }
       await sleep(retryDelayMs(policy, attempt, response));
     } catch (error) {
       lastError = error;
-      if (attempt >= maxAttempts) {
+      attempts.uncertain ||= !neverConnected(error?.cause);
+      if (attempt >= maxAttempts || !maySendAgain(attempts)) {
         throw error;
       }
       await sleep(retryDelayMs(policy, attempt));
     }
   }
   throw lastError;
+}
+
+// Without a connection, GitHub cannot have received the request. Node groups the errors of a host that
+// has more than one address.
+function neverConnected(cause) {
+  const errors = cause?.errors?.length ? cause.errors : [cause];
+  return errors.every(
+    (error) =>
+      ["connect", "getaddrinfo"].includes(error?.syscall) || error?.code === "UND_ERR_CONNECT_TIMEOUT"
+  );
+}
+
+function maySendAgain(attempts) {
+  return !attempts.uncertain || attempts.claimed;
 }
 
 async function fetchWithTimeout(fetchImpl, url, options = {}, timeoutMs = DEFAULT_GITHUB_FETCH_TIMEOUT_MS) {
