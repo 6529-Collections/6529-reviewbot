@@ -2,15 +2,22 @@
 
 "use strict";
 
-// Tests for which jobs run again after a mixed dispatch result. GitHub answers and the database are
-// simulated. The process fails if it exits before every test has finished.
+// Tests for which jobs run again after a mixed dispatch result, and for the wiring that carries a run
+// claim from the App to its worker. GitHub answers and the database are simulated. The process fails if
+// it exits before every test has finished.
 
 const assert = require("assert");
+const childProcess = require("child_process");
+const fs = require("fs");
 const net = require("net");
+const os = require("os");
+const path = require("path");
+const sharp = require("sharp");
 const appServer = require("../src/app-server.cjs");
 const githubWebhook = require("../src/github-webhook.cjs");
-const { beginRunWork } = require("../src/responsiveness-review.cjs");
+const { beginRunWork, readSettings } = require("../src/responsiveness-review.cjs");
 const runReviewJobCli = require("../bin/run-review-job.cjs");
+const { createServerOptionsFromEnv } = require("../bin/server.cjs");
 const runControlLedger = require("../src/run-control-ledger.cjs");
 const webhookInbox = require("../src/webhook-inbox.cjs");
 const workerAdapter = require("../src/worker-adapter.cjs");
@@ -19,6 +26,23 @@ const WEBHOOK_SECRET = "test-secret";
 const DELIVERY_ID = "delivery-retry";
 const COMMAND = "/6529bot review general wcag security";
 const JOB = { id: "job", runKey: "run", reviewKind: "general" };
+const FULL_JOB = {
+  ...JOB,
+  provider: "anthropic",
+  model: "test-model",
+  prNumber: 1,
+  installationId: 9,
+  repository: { fullName: "6529-Collections/example" },
+  runControl: { status: "allowed" },
+};
+const LEDGER_ENV = {
+  REVIEWBOT_DATA_API_CLIENT: "aws-cli",
+  REVIEWBOT_RUN_CONTROL_LEDGER_ENABLED: "true",
+  REVIEW_USAGE_AWS_REGION: "us-east-1",
+  REVIEW_USAGE_DB_RESOURCE_ARN: "resource",
+  REVIEW_USAGE_DB_SECRET_ARN: "secret",
+  REVIEW_USAGE_DB_NAME: "reviewbot",
+};
 const tests = [];
 
 function test(name, fn) {
@@ -140,9 +164,13 @@ function createHarness(answers, decision = { allowed: true, status: "allowed" },
           if (status === "timeout") {
             throw new Error("timed out");
           }
-          if (/^[a-z]* ?[A-Z_]+$/.test(status)) {
-            const [code, syscall] = status.split(" ").reverse();
-            throw new TypeError("fetch failed", { cause: Object.assign(new Error(code), { code, syscall }) });
+          // "syscall CODE", or a list of them for a host with more than one address.
+          if (/[A-Z_]+$/.test(status)) {
+            const errors = status.split(", ").map((text) => {
+              const [code, syscall] = text.split(" ").reverse();
+              return Object.assign(new Error(code), { code, syscall });
+            });
+            throw new TypeError("fetch failed", { cause: errors.length > 1 ? new AggregateError(errors) : errors[0] });
           }
           return { status, text: async () => "", headers: new Headers() };
         },
@@ -168,20 +196,26 @@ function createHarness(answers, decision = { allowed: true, status: "allowed" },
     await fn();
     return state.sent;
   };
+  const headers = {
+    "x-hub-signature-256": githubWebhook.signGitHubWebhook(WEBHOOK_SECRET, rawBody),
+    "x-github-event": "issue_comment",
+    "x-github-delivery": DELIVERY_ID,
+  };
   return {
     state,
-    deliver: () =>
-      run(() =>
-        appServer.handleGitHubWebhook({
-          ...options,
-          rawBody,
-          headers: {
-            "x-hub-signature-256": githubWebhook.signGitHubWebhook(WEBHOOK_SECRET, rawBody),
-            "x-github-event": "issue_comment",
-            "x-github-delivery": DELIVERY_ID,
-          },
-        })
-      ),
+    deliver: () => run(() => appServer.handleGitHubWebhook({ ...options, rawBody, headers })),
+    deliverOverHttp: () =>
+      run(async () => {
+        const server = appServer.createReviewbotServer(options);
+        await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+        try {
+          const url = `http://127.0.0.1:${server.address().port}/webhooks/github`;
+          await (await fetch(url, { method: "POST", headers, body: rawBody })).text();
+        } finally {
+          server.closeAllConnections();
+          server.close();
+        }
+      }),
     runInbox: () => run(() => appServer.processWebhookInboxOnce(options)),
   };
 }
@@ -352,7 +386,9 @@ test("one delivery sends an uncertain dispatch again only with a claim", async (
   }
   // GitHub never got a request whose connection failed, but it may have got one that was cut off.
   const off = { allowed: true, status: "skipped", code: "run_control_off" };
-  assert.equal((await securitySends(["read ECONNRESET", 204], off)).length, 1);
+  for (const cutOff of ["read ECONNRESET", "connect ECONNREFUSED, read ECONNRESET"]) {
+    assert.equal((await securitySends([cutOff, 204], off)).length, 1);
+  }
   for (const throttled of [429, 503, "connect ECONNREFUSED", "connect ENETUNREACH", "getaddrinfo ENOTFOUND", "UND_ERR_CONNECT_TIMEOUT"]) {
     assert.equal((await securitySends([throttled, 204], off)).length, 2);
   }
@@ -559,6 +595,184 @@ test("a dispatch that throws leaves claims that a later attempt can take", async
     ["dispatch_error", false],
     ["dispatch_error", false],
   ]);
+});
+
+test("the HTTP server records dispatch results on the claims", async () => {
+  const { state, deliverOverHttp } = createHarness(MIXED);
+  await deliverOverHttp();
+  assert.deepEqual(
+    state.claims.map(({ kind, status, rejected }) => [kind, status, rejected]).sort(),
+    [["general", "dispatching", false], ["security", "dispatch_failed", false], ["wcag", "dispatch_failed", true]]
+  );
+});
+
+// Loads a module again while the functions of a module it uses are replaced.
+function withReplaced(target, replacements, modulePath, fn) {
+  const file = require.resolve(modulePath);
+  const [original, cached] = [{ ...target }, require.cache[file]];
+  Object.assign(target, replacements);
+  delete require.cache[file];
+  try {
+    return fn(require(file));
+  } finally {
+    Object.assign(target, original);
+    require.cache[file] = cached;
+  }
+}
+
+test("the production server passes every claim option to the ledger", async () => {
+  const seen = [];
+  const replacements = {
+    claimReviewJobWithLedger: (_settings, _job, context) => seen.push(context),
+    updateRunClaimStatus: (_settings, _job, _status, options) => seen.push(options),
+  };
+  const server = withReplaced(runControlLedger, replacements, "../bin/server.cjs", (cli) =>
+    cli.createServerOptionsFromEnv(LEDGER_ENV)
+  );
+  const context = { inboxPass: true, uncertainRetry: true };
+  const options = { reopenClaim: true, metadata: { dispatchRejected: true } };
+  await server.claimReviewJob(JOB, context);
+  await server.updateRunClaimStatus(JOB, "claimed", options);
+  assert.deepEqual(seen, [context, options]);
+  assert.equal(createServerOptionsFromEnv({}).claimReviewJob, undefined);
+});
+
+test("the workers pass their run id, claim expiry and claim holder on", () => {
+  const begin = (options) => {
+    let statement;
+    const settings = runControlLedger.runControlLedgerSettingsFromEnv({
+      ...LEDGER_ENV,
+      REVIEWBOT_RUN_CONTROL_LEDGER_CLAIM_TTL_SECONDS: "7200",
+    });
+    runControlLedger.beginRunClaimWork(settings, JOB, {
+      ...options,
+      executeStatement: (_settings, sql, parameters) => {
+        statement = { sql, values: Object.fromEntries(parameters.map(({ name, value }) => [name, Object.values(value)[0]])) };
+        return { records: [] };
+      },
+    });
+    return statement;
+  };
+  assert.equal(begin({}).values.claim_ttl_seconds, 7200);
+
+  const beginOptions = withReplaced(
+    runControlLedger,
+    { beginRunClaimWork: (_settings, _job, options) => options },
+    "../bin/run-review-job.cjs",
+    (cli) => cli.beginWorkerRunClaim({}, JOB, { workflowRunId: "7" })
+  );
+  assert.equal(begin(beginOptions).values.workflow_run_id, "7");
+
+  let childEnv;
+  workerAdapter.runReviewJobLocally(
+    FULL_JOB,
+    {
+      env: { REVIEWBOT_RUN_CLAIM_HELD: "true" },
+      spawnSync: (_command, _args, options) => {
+        childEnv = options.env;
+        return { status: 0 };
+      },
+    }
+  );
+  assert.equal(readSettings({}, childEnv).runClaimHeld, true);
+
+  // Only a responsiveness re-run may repeat a completed claim, to update its comment.
+  let sql;
+  const runControlSettings = runControlLedger.runControlLedgerSettingsFromEnv(LEDGER_ENV);
+  beginRunWork({ runControlLedger: runControlSettings, workflowRunId: "7" }, JOB, {
+    executeStatement: (_settings, statement) => {
+      sql = statement;
+      return { records: [] };
+    },
+  });
+  assert.match(sql, /status in \('running', 'failed', 'completed'\)/);
+});
+
+test("gh dispatch asks for the claim too, and its failures are not retried", async () => {
+  const policy = workerAdapter.workerAdapterPolicyFromEnv({
+    REVIEWBOT_WORKER_ADAPTER: "github_actions",
+    REVIEWBOT_WORKER_GITHUB_REPO: "6529-Collections/6529-reviewbot",
+    REVIEWBOT_WORKER_GITHUB_DISPATCH_MODE: "gh",
+  });
+  for (const answer of [{ status: 1 }, { status: null, error: new Error("spawn failed") }]) {
+    let args;
+    const result = await workerAdapter.dispatchReviewJobToGitHubActions(FULL_JOB, {
+      policy,
+      spawnSync: (_command, commandArgs) => {
+        args = commandArgs;
+        return { stdout: "", stderr: "", ...answer };
+      },
+    });
+    assert(args.includes("claim_required=true"));
+    assert.deepEqual([result.accepted, Boolean(result.retryable)], [false, false]);
+  }
+});
+
+// Runs a worker command as its own process. "aws" answers with `claim`, and a provider or "gh" call is
+// written to stderr instead of made.
+function runWorkerCommand(directory, command, args, env, claim = []) {
+  const preload = path.join(directory, "preload.cjs");
+  fs.writeFileSync(
+    preload,
+    `const childProcess = require("child_process");
+childProcess.execFileSync = (file) => {
+  if (file === "aws") return ${JSON.stringify(JSON.stringify({ records: claim }))};
+  process.stderr.write("OUTSIDE CALL " + file + "\\n");
+  throw new Error("stub");
+};
+globalThis.fetch = async () => {
+  process.stderr.write("OUTSIDE CALL fetch\\n");
+  throw new Error("stub");
+};`
+  );
+  const result = childProcess.spawnSync(
+    process.execPath,
+    ["--require", preload, path.join(__dirname, "../bin", command), ...args],
+    { cwd: directory, encoding: "utf8", env: { PATH: process.env.PATH, ...env } }
+  );
+  return { ...result, outsideCalls: (result.stderr.match(/OUTSIDE CALL/g) || []).length };
+}
+
+test("the worker commands do no outside work without the claim", async () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "reviewbot-claim-"));
+  try {
+    const jobFile = path.join(directory, "job.json");
+    fs.writeFileSync(jobFile, JSON.stringify({ ...JOB, claimRequired: true }));
+    const review = runWorkerCommand(directory, "run-review-job.cjs", ["--job-file", jobFile], {});
+    assert.equal(review.status, 1);
+    assert.equal(JSON.parse(review.stdout).claimUnconfirmed, true);
+    assert.equal(review.outsideCalls, 0);
+
+    // A screenshot and a provider key, so that the paid visual review would run.
+    const screenshots = path.join(directory, "screenshots");
+    fs.mkdirSync(screenshots);
+    await sharp({ create: { width: 10, height: 10, channels: 3, background: "#fff" } })
+      .png()
+      .toFile(path.join(screenshots, "page.png"));
+    fs.writeFileSync(
+      path.join(directory, "screenshots.json"),
+      JSON.stringify({ screenshots: [{ path: "screenshots/page.png" }] })
+    );
+    const env = {
+      REVIEWBOT_JOB_ID: "job",
+      REVIEWBOT_RUN_KEY: "run",
+      REVIEWBOT_RESPONSIVENESS_AI_ENABLED: "true",
+      ANTHROPIC_API_KEY: "test-key",
+    };
+    const responsiveness = (extra, claim) =>
+      runWorkerCommand(directory, "responsiveness-review.cjs", ["--workspace", directory], { ...env, ...extra }, claim);
+    const claim = (started) => [[{ stringValue: "running" }, { booleanValue: started }]];
+
+    const unconfirmed = responsiveness({ REVIEWBOT_CLAIM_REQUIRED: "true" });
+    assert.notEqual(unconfirmed.status, 0);
+    assert.equal(unconfirmed.outsideCalls, 0);
+    const duplicate = responsiveness(LEDGER_ENV, claim(false));
+    assert.deepEqual([duplicate.status, duplicate.outsideCalls], [0, 0]);
+    // The worker that takes the claim does call the provider, so the checks above can fail.
+    assert(responsiveness(LEDGER_ENV, claim(true)).outsideCalls > 0);
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
 });
 
 let finished = false;

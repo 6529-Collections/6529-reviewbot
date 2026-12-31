@@ -48,6 +48,9 @@ on:
       requestor:
         required: false
         type: string
+      claim_required:
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -369,6 +372,7 @@ jobs:
           PR_HEAD_REPO: ${{ inputs.head_repo }}
           REVIEWBOT_JOB_ID: ${{ inputs.job_id }}
           REVIEWBOT_RUN_KEY: ${{ inputs.run_key }}
+          REVIEWBOT_CLAIM_REQUIRED: ${{ inputs.claim_required }}
           REVIEWBOT_REQUESTOR: ${{ inputs.requestor }}
           REVIEWBOT_WORKFLOW_JOB: responsiveness-review
           REVIEWBOT_RESPONSIVENESS_WORKSPACE: ${{ github.workspace }}/.reviewbot-responsiveness

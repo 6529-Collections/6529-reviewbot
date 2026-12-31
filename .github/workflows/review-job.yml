@@ -67,6 +67,9 @@ on:
       requestor:
         required: false
         type: string
+      claim_required:
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -138,6 +141,7 @@ jobs:
           MODEL: ${{ inputs.model }}
           LANE: ${{ inputs.lane }}
           REQUESTOR: ${{ inputs.requestor }}
+          CLAIM_REQUIRED: ${{ inputs.claim_required }}
         run: |
           node <<'NODE'
           const fs = require("fs");
@@ -159,6 +163,7 @@ jobs:
                 model: process.env.MODEL,
                 lane: process.env.LANE,
                 requestor: process.env.REQUESTOR || "",
+                claimRequired: process.env.CLAIM_REQUIRED === "true",
               },
               null,
               2

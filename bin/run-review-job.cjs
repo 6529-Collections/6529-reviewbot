@@ -8,6 +8,7 @@ const { runReviewJobLocally } = require("../src/worker-adapter.cjs");
 const {
   beginRunClaimWork,
   runControlLedgerSettingsFromEnv,
+  unconfirmedClaimReason,
   updateRunClaimStatus,
 } = require("../src/run-control-ledger.cjs");
 
@@ -31,6 +32,15 @@ function runJobWithClaimStatus(job, options = {}) {
   const begin = beginClaim(settings, job, worker);
   if (begin.duplicate) {
     return duplicateDispatchResult(job, begin);
+  }
+  if (begin.unconfirmed) {
+    return {
+      jobId: job.id,
+      reviewKind: job.reviewKind,
+      accepted: false,
+      claimUnconfirmed: true,
+      reason: unconfirmedClaimReason(begin),
+    };
   }
   if (begin.skipped || begin.error) {
     updateClaim(settings, job, "running", worker);

@@ -4,7 +4,7 @@
 
 // Runs the webhook inbox and run-claim SQL on a real PostgreSQL. GitHub dispatches, workers and the
 // passing of time are simulated. It needs `psql` and REVIEWBOT_TEST_DATABASE_URL, and works in a
-// temporary schema of its own. Without a database it is skipped, except in CI.
+// temporary schema of its own. Without a database it is skipped, unless it gets `--required`, as in CI.
 
 const assert = require("assert");
 const { execFileSync, spawn } = require("child_process");
@@ -15,6 +15,8 @@ const { runControlPolicyFromEnv } = require("../src/run-control.cjs");
 const runControlLedger = require("../src/run-control-ledger.cjs");
 const { createWebhookInbox } = require("../src/webhook-inbox.cjs");
 const workerAdapter = require("../src/worker-adapter.cjs");
+const { runJobWithClaimStatus } = require("../bin/run-review-job.cjs");
+const responsiveness = require("../src/responsiveness-review.cjs");
 
 const DATABASE_URL = process.env.REVIEWBOT_TEST_DATABASE_URL || "";
 const SCHEMA = `reviewbot_test_${process.pid}`;
@@ -194,6 +196,67 @@ function createApp({ mode = "enforce", env = {}, execute = executeStatement } = 
   });
 }
 
+// Runs the entry code of both workers up to the paid call, with one database state per worker:
+// "healthy", "disabled" (no ledger), "missing" (no claim row), "failed" (the lookup throws) or "sent
+// twice" (every statement runs twice and only the second answer arrives).
+const WORKERS = {
+  "review job": (dispatch, workflowRunId, database, pay) => {
+    const job = { id: dispatch.job_id, runKey: dispatch.run_key, claimRequired: dispatch.claim_required === "true" };
+    const { settings, execute } = workerDatabase(database);
+    const result = runJobWithClaimStatus(job, {
+      env: { GITHUB_RUN_ID: workflowRunId },
+      workerOptions: {},
+      runControlSettings: settings,
+      beginWorkerRunClaim: (ledger, claimed, metadata) =>
+        runControlLedger.beginRunClaimWork(ledger, claimed, { metadata, executeStatement: execute }),
+      updateWorkerRunClaim: (ledger, claimed, status, metadata) =>
+        runControlLedger.updateRunClaimStatus(ledger, claimed, status, { metadata, executeStatement: execute }),
+      runReviewJobLocally: () => {
+        pay();
+        return { accepted: true };
+      },
+    });
+    return result.accepted;
+  },
+  "responsiveness review": (dispatch, workflowRunId, database, pay) => {
+    const { settings: runControlLedgerSettings, execute } = workerDatabase(database);
+    const env = {
+      GITHUB_RUN_ID: workflowRunId,
+      REVIEWBOT_JOB_ID: dispatch.job_id,
+      REVIEWBOT_RUN_KEY: dispatch.run_key,
+      REVIEWBOT_CLAIM_REQUIRED: dispatch.claim_required,
+    };
+    const settings = { ...responsiveness.readSettings({}, env), runControlLedger: runControlLedgerSettings };
+    const job = responsiveness.jobFromSettings(settings);
+    try {
+      if (responsiveness.beginRunWork(settings, job, { executeStatement: execute })) {
+        pay();
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  },
+};
+
+function workerDatabase(database) {
+  return {
+    settings: { ...LEDGER_SETTINGS, enabled: database !== "disabled" },
+    execute: (settings, sql, parameters) => {
+      if (database === "failed") {
+        throw new Error("database unavailable");
+      }
+      if (database === "sent twice") {
+        executeStatement(settings, sql, parameters);
+      }
+      return executeStatement(settings, sql, database === "missing" ? withRunKey(parameters, "no-such-run") : parameters);
+    },
+  };
+}
+
+const withRunKey = (parameters, runKey) =>
+  parameters.map((item) => (item.name === "run_key" ? { ...item, value: { stringValue: runKey } } : item));
+
 const claimJob = (deliveryId) => ({
   id: deliveryId, runKey: "run", deliveryId, reviewKind: "general", provider: "p", model: "m", lane: "l",
   prNumber: 7, headSha: HEAD, requestor: "maintainer", repository: { fullName: REPOSITORY.full_name },
@@ -229,6 +292,129 @@ test("the App stops after GitHub accepted the job, and only one worker makes the
   app.sent.forEach((dispatch, index) => app.startWorker(dispatch, `run-${index}`));
   assert.equal(app.paid, 1);
 });
+
+for (const [name, work] of Object.entries(WORKERS)) {
+  const databases = ["healthy", "disabled", "missing", "failed"];
+  for (const [first, second] of databases.flatMap((a) => databases.map((b) => [a, b]))) {
+    const healthy = [first, second].filter((database) => database === "healthy").length;
+    const paid = healthy ? 1 : 0;
+    test(`${name}: two workers of an uncertain dispatch, ${first} then ${second}: ${paid} paid`, async () => {
+      const app = createApp();
+      let calls = 0;
+      app.answer = "timeout";
+      await app.deliver(COMMENT);
+      app.answer = 204;
+      await app.runInbox();
+      assert.equal(app.sent.length, 2);
+      const finished = [first, second].map((database, index) =>
+        work(app.sent[index], `run-${index}`, database, () => (calls += 1))
+      );
+      assert.equal(calls, paid);
+      // A worker that cannot confirm its claim fails, so that the lost review is visible.
+      assert.deepEqual(finished, [first, second].map((database) => database === "healthy"));
+    });
+  }
+
+  test(`${name}: a manual re-run of the same workflow run continues, another run does not`, async () => {
+    const app = createApp();
+    let calls = 0;
+    const pay = () => (calls += 1);
+    await app.deliver(COMMENT);
+    assert.equal(work(app.sent[0], "run-1", "failed", pay), false);
+    assert.equal(calls, 0);
+    work(app.sent[0], "run-1", "healthy", pay);
+    query(`update ${SCHEMA}.ai_review_run_claims set status = 'failed'`);
+    work(app.sent[0], "run-2", "healthy", pay);
+    assert.equal(calls, 1);
+    work(app.sent[0], "run-1", "healthy", pay);
+    assert.equal(calls, 2);
+  });
+
+  for (const [first, second] of [["healthy", "failed"], ["failed", "healthy"]]) {
+    test(`${name}: warn mode repeats a dispatched job, ${first} then ${second}: 1 paid`, async () => {
+      const app = createApp({ mode: "warn" });
+      let calls = 0;
+      await app.deliver(COMMENT);
+      // The App stopped after it saved the dispatch, but before it finished the delivery.
+      query(`update ${SCHEMA}.ai_review_webhook_inbox set status = 'processing'`);
+      await app.runInbox();
+      assert.equal(app.sent.length, 2);
+      work(app.sent[0], "run-1", first, () => (calls += 1));
+      work(app.sent[1], "run-2", second, () => (calls += 1));
+      assert.equal(calls, 1);
+    });
+  }
+
+  for (const mode of ["enforce", "warn"]) {
+    for (const finished of ["completed", "failed"]) {
+      test(`${name}: with dedupe off, another delivery runs again after ${finished} (${mode})`, async () => {
+        const app = createApp({ mode, env: { REVIEWBOT_RUN_CONTROL_DEDUPE_ENABLED: "false" } });
+        let calls = 0;
+        await app.deliver(PULL_REQUEST);
+        work(app.sent[0], "run-1", "healthy", () => (calls += 1));
+        query(`update ${SCHEMA}.ai_review_run_claims set status = '${finished}'`);
+        await app.deliver(PULL_REQUEST, "delivery-2");
+        assert.equal(app.sent.length, 2);
+        work(app.sent[1], "run-2", "healthy", () => (calls += 1));
+        assert.equal(calls, 2);
+      });
+    }
+  }
+
+  test(`${name}: with dedupe off, two deliveries before a worker starts: 1 paid`, async () => {
+    const app = createApp({ env: { REVIEWBOT_RUN_CONTROL_DEDUPE_ENABLED: "false" } });
+    let calls = 0;
+    await app.deliver(PULL_REQUEST);
+    await app.deliver(PULL_REQUEST, "delivery-2");
+    assert.equal(app.sent.length, 2);
+    work(app.sent[0], "run-1", "healthy", () => (calls += 1));
+    work(app.sent[1], "run-2", "failed", () => (calls += 1));
+    assert.equal(calls, 1);
+  });
+
+  test(`${name}: warn mode repeats a dispatched job over a concurrency cap: 1 paid`, async () => {
+    const app = createApp({
+      mode: "warn",
+      env: { REVIEWBOT_RUN_CONTROL_DEDUPE_ENABLED: "false", REVIEWBOT_RUN_CONTROL_PR_MAX_CONCURRENT: "1" },
+    });
+    let calls = 0;
+    await app.deliver(PULL_REQUEST);
+    await app.deliver(PULL_REQUEST, "delivery-2");
+    assert.equal(app.sent.length, 2);
+    work(app.sent[0], "run-1", "healthy", () => (calls += 1));
+    work(app.sent[1], "run-2", "failed", () => (calls += 1));
+    assert.equal(calls, 1);
+    // A job over the cap that has no claim still runs in warn mode.
+    query(`update ${SCHEMA}.ai_review_run_claims set run_key = 'another-job', status = 'running'`);
+    await app.deliver(PULL_REQUEST, "delivery-3");
+    work(app.sent[2], "run-3", "healthy", () => (calls += 1));
+    assert.equal(calls, 2);
+  });
+
+  // The AWS CLI sends a statement again when the connection breaks, although the first may have run.
+  test(`${name}: a claim statement that is sent twice does not lose the review`, async () => {
+    for (const workflowRunId of ["52889548737", "152889548737", ""]) {
+      query(`truncate ${SCHEMA}.ai_review_run_claims, ${SCHEMA}.ai_review_webhook_inbox`);
+      const app = createApp();
+      let calls = 0;
+      await app.deliver(COMMENT);
+      work(app.sent[0], workflowRunId, "sent twice", () => (calls += 1));
+      assert.equal(calls, 1, `workflow run id "${workflowRunId}"`);
+    }
+  });
+
+  test(`${name}: a dispatch without a claim still runs when the worker finds none`, async () => {
+    const app = createApp({ mode: "off" });
+    let calls = 0;
+    await app.deliver(COMMENT);
+    for (const database of ["disabled", "missing", "failed"]) {
+      assert.equal(work(app.sent[0], "run-1", database, () => (calls += 1)), true);
+    }
+    assert.equal(calls, 3);
+    // An older worker workflow does not have this input, and GitHub would reject the dispatch.
+    assert.equal("claim_required" in app.sent[0], false);
+  });
+}
 
 test("a 503 is retried although saving its claim status failed", async () => {
   const app = createApp();
@@ -276,6 +462,15 @@ for (const [answer, sent] of [[422, 1], [503, 2]]) {
     assert.equal(app.sent.length, sent);
   });
 }
+
+test("a job that warn mode held back says why", async () => {
+  const app = createApp({ mode: "warn" });
+  app.answer = "timeout";
+  await app.deliver(COMMENT);
+  app.claimError = true;
+  await app.runInbox();
+  assert.deepEqual(inboxRow(), [["retry_pending", "Run control held back general: run_control_claim_failed"]]);
+});
 
 test("a disabled claim ledger is not retried like a failed lookup", async () => {
   const app = createApp();
@@ -406,6 +601,22 @@ test("with deduplication off, the concurrency limit also counts a claim with the
   assert.equal(app.sent.length, 1);
 });
 
+for (const [mode, dedupe] of [["enforce", "false"], ["warn", "true"], ["warn", "false"]]) {
+  test(`a delivery that opened a finished claim does not repeat its own review (${mode}, dedupe ${dedupe})`, async () => {
+    const app = createApp({ mode, env: { REVIEWBOT_RUN_CONTROL_DEDUPE_ENABLED: dedupe } });
+    await app.deliver(PULL_REQUEST);
+    app.startWorker(app.sent[0], "run-1");
+    app.stopAt = "after dispatch";
+    await app.deliver(PULL_REQUEST, "delivery-2");
+    app.startWorker(app.sent[1], "run-2");
+    assert.equal(app.paid, 2);
+    age(25);
+    await app.runInbox();
+    app.sent.slice(2).forEach((dispatch) => app.startWorker(dispatch, "run-3"));
+    assert.equal(app.paid, 2);
+  });
+}
+
 test("the local adapter, which has no separate worker, does not take back its own claim", async () => {
   const settings = {
     ...LEDGER_SETTINGS,
@@ -521,7 +732,7 @@ test("two servers that claim the same job at the same moment are not both allowe
 
 (async () => {
   if (!DATABASE_URL) {
-    assert(!process.env.CI, "REVIEWBOT_TEST_DATABASE_URL is required in CI");
+    assert(!process.argv.includes("--required"), "REVIEWBOT_TEST_DATABASE_URL is required");
     console.log("run control database tests skipped: set REVIEWBOT_TEST_DATABASE_URL to run them");
     return;
   }

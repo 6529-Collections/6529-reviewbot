@@ -276,8 +276,8 @@ Run control claims jobs after budget admission and before worker dispatch. Use
 it to dedupe replayed deliveries and cap parallel runs by org, repo, PR,
 requestor, provider, model, or review kind. Default mode is `off`; production
 should move to `enforce` only after the durable claim table is applied and
-`REVIEWBOT_RUN_CONTROL_LEDGER_ENABLED=true` is configured. See
-[run-control.md](run-control.md).
+`REVIEWBOT_RUN_CONTROL_LEDGER_ENABLED=true` is configured for the App and as a
+repository variable for the workers. See [run-control.md](run-control.md).
 
 ## Repository Configuration
 

@@ -28,6 +28,7 @@ const {
 } = require("./review-job.cjs");
 const {
   beginRunClaimWork,
+  unconfirmedClaimReason,
   runControlLedgerSettingsFromEnv,
   updateRunClaimStatus,
 } = require("./run-control-ledger.cjs");
@@ -158,6 +159,7 @@ function readSettings(args, env = process.env) {
     ),
     jobId: args.jobId || env.REVIEWBOT_JOB_ID || "",
     runKey: args.runKey || env.REVIEWBOT_RUN_KEY || "",
+    claimRequired: env.REVIEWBOT_CLAIM_REQUIRED === "true",
     runClaimHeld: env.REVIEWBOT_RUN_CLAIM_HELD === "true",
     workspace,
     summaryPath: path.resolve(args.summary || path.join(workspace, "summary.md")),
@@ -297,21 +299,29 @@ function jobFromSettings(settings) {
     provider: settings.provider,
     model: settings.model,
     lane: settings.lane,
+    claimRequired: settings.claimRequired,
   };
 }
 
-function beginRunWork(settings, job) {
+function beginRunWork(settings, job, options = {}) {
   // bin/run-review-job.cjs takes the claim before it starts this process.
-  if (!settings.runControlLedger.enabled || settings.runClaimHeld || !job.id || !job.runKey) {
+  if (settings.runClaimHeld) {
+    return true;
+  }
+  if (!job.claimRequired && (!settings.runControlLedger.enabled || !job.id || !job.runKey)) {
     return true;
   }
   const result = beginRunClaimWork(settings.runControlLedger, job, {
     metadata: { worker: "responsiveness-review", workflowRunId: settings.workflowRunId },
     // A failing benchmark also completes the claim, and re-running its workflow must update the comment.
     rerunCompleted: true,
+    ...options,
   });
   if (result.error) {
     console.warn(`run-control begin update failed: ${safeErrorLine(result.error)}`);
+  }
+  if (result.unconfirmed) {
+    throw new Error(unconfirmedClaimReason(result));
   }
   return !result.duplicate;
 }
@@ -1235,6 +1245,7 @@ module.exports = {
   buildVisibleBody,
   buildVisualReviewPrompt,
   collectVisualImages,
+  jobFromSettings,
   linkScreenshotPaths,
   main,
   metricsFromSummary,

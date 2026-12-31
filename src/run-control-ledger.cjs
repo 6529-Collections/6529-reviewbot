@@ -1,5 +1,6 @@
 "use strict";
 
+const crypto = require("crypto");
 const {
   RUN_CONTROL_SCOPES,
   evaluateRunControl,
@@ -71,7 +72,7 @@ async function claimReviewJobWithLedger(settings, job, context = {}, options = {
       tempPrefix: "6529-run-control-",
       maxBuffer: 16 * 1024 * 1024,
     });
-    return runClaimRecordToDecision(response.records?.[0], job, policy, context);
+    return runClaimRecordToDecision(response.records?.[0], job, policy);
   } catch (error) {
     const reason = `Run-control claim failed: ${safeError(error)}`;
     return { ...unavailableDecision(job, policy, reason), code: "run_control_claim_failed" };
@@ -96,15 +97,35 @@ function updateRunClaimStatus(settings, job, status, options = {}) {
   }
 }
 
+// A job that the App dispatched with a run claim may have a second worker. `unconfirmed` means that
+// this worker cannot tell whether it is the only one, so it must not start the paid work.
 function beginRunClaimWork(settings, job, options = {}) {
+  const begin = takeRunClaim(settings, job, options);
+  return { ...begin, unconfirmed: Boolean(job.claimRequired) && !begin.claimFound };
+}
+
+function unconfirmedClaimReason(begin) {
+  const cause = begin.error
+    ? "the claim lookup failed"
+    : begin.skipped
+      ? "REVIEWBOT_RUN_CONTROL_LEDGER_ENABLED is not true for this worker"
+      : "the claim was not found";
+  return `This job needs its run claim, but ${cause}. The review did not start.`;
+}
+
+function takeRunClaim(settings, job, options) {
   if (!settings.enabled) {
     return { skipped: true, duplicate: false, claimFound: false };
   }
   try {
     assertDataApiSettings(settings, "Run-control ledger");
+    // The AWS CLI may send the statement twice. With a run id, the second one still finds its own claim.
+    const workflowRunId =
+      options.metadata?.workflowRunId || `local-${crypto.randomBytes(8).toString("hex")}`;
     const query = buildRunClaimWorkBegin(settings.schema, job, {
       claimTtlSeconds: settings.claimTtlSeconds,
       ...options,
+      metadata: { ...options.metadata, workflowRunId },
     });
     const execute = options.executeStatement || executeStatement;
     const response = execute(settings, query.sql, query.parameters, {
@@ -369,7 +390,7 @@ result as (
   union all
   select
     'concurrency_limit_exceeded',
-    null,
+    (select c.run_key from ${schemaIdent}.ai_review_run_claims c where c.run_key = :run_key),
     null,
     null,
     null,
@@ -442,7 +463,7 @@ function assertClaimableJob(job = {}) {
   }
 }
 
-function runClaimRecordToDecision(record, job, policy, context = {}) {
+function runClaimRecordToDecision(record, job, policy) {
   if (!record) {
     return unavailableDecision(job, policy, "Run-control claim returned no result.");
   }
@@ -475,19 +496,20 @@ function runClaimRecordToDecision(record, job, policy, context = {}) {
       active[runControlScopeKey(exceeded.scopeType, exceeded.scopeValue)] =
         Number(exceeded.active || 0);
     }
-    return evaluateRunControl({
+    const decision = evaluateRunControl({
       job,
       policy,
       snapshot: { unavailable: false, active },
     });
-  }
-  // Without deduplication, another delivery's claim does not stop a new request.
-  if (!policy.dedupeEnabled && !context.inboxPass) {
-    return evaluateRunControl({ job, policy, snapshot: { unavailable: false, active: {} } });
+    // The job can be over a cap because an earlier dispatch of it holds the claim.
+    return { ...decision, hasClaim: Boolean(fieldValue(record[1])) };
   }
   // The claim was read, so unlike a failed lookup this must not be retried.
   const reason = "Another run holds or has already used the run-control claim.";
-  return { ...unavailableDecision(job, policy, reason), code: "claim_conflict" };
+  const conflict = { ...unavailableDecision(job, policy, reason), code: "claim_conflict" };
+  // Without deduplication, another delivery's claim does not stop a new request. The warning makes the
+  // App open a finished claim again, so that the worker can take it.
+  return policy.dedupeEnabled ? conflict : { ...conflict, status: "warning", allowed: true };
 }
 
 function buildRunClaimStatusUpdate(schema, job, status, options = {}) {
@@ -500,6 +522,11 @@ update ${quoteIdent(schema)}.ai_review_run_claims
 set
   status = :status,
   updated_at = now(),
+  -- The delivery that opens a finished claim owns its next run.
+  delivery_id = case
+    when :reopen_claim and status in ('completed', 'failed') then cast(:delivery_id as text)
+    else delivery_id
+  end,
   completed_at = case
     when :terminal_status then coalesce(completed_at, now())
     else completed_at
@@ -517,6 +544,7 @@ where run_key = :run_key
       // status wins, so a retry or a second dispatch does not run the job twice.
       boolParam("dispatch_status", dispatchStatus),
       boolParam("reopen_claim", Boolean(options.reopenClaim)),
+      stringOrNullParam("delivery_id", job.deliveryId),
       boolParam("terminal_status", isTerminalClaimStatus(normalizedStatus)),
       stringParam("metadata", JSON.stringify(safeMetadata(options.metadata))),
       stringParam("run_key", job.runKey),
@@ -605,7 +633,10 @@ function isTerminalClaimStatus(status) {
 }
 
 function safeMetadata(metadata = {}) {
-  return normalizeLedgerMetadata(metadata, { includeNull: false, maxStringChars: 1000 });
+  const safe = normalizeLedgerMetadata(metadata, { includeNull: false, maxStringChars: 1000 });
+  // The worker finds its own claim by this id, and redaction would take 12 digits for an AWS account.
+  const workflowRunId = String(metadata.workflowRunId || "");
+  return /^\d+$/.test(workflowRunId) ? { ...safe, workflowRunId } : safe;
 }
 
 function parseBool(value) {
@@ -672,5 +703,6 @@ module.exports = {
   claimReviewJobWithLedger,
   runClaimRecordToDecision,
   runControlLedgerSettingsFromEnv,
+  unconfirmedClaimReason,
   updateRunClaimStatus,
 };

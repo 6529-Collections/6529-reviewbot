@@ -350,6 +350,16 @@ function jobEnv(job) {
   };
 }
 
+// A job with a claim may be sent twice, so its worker must confirm the claim before it starts. In warn
+// mode, or with dedupe off, the claim can come from an earlier dispatch of the same run key.
+function hasRunClaim(job) {
+  return (
+    job.runControl?.status === "allowed" ||
+    job.runControl?.hasClaim ||
+    ["duplicate_run", "claim_conflict"].includes(job.runControl?.code)
+  );
+}
+
 function githubWorkflowFields(job) {
   assertReviewJob(job);
   if (!job.installationId) {
@@ -370,6 +380,9 @@ function githubWorkflowFields(job) {
     model: job.model,
     lane: job.lane || "",
     requestor: job.requestor || "",
+    // Left out for a job without a claim, because GitHub rejects an input that an older workflow does
+    // not have.
+    ...(hasRunClaim(job) ? { claim_required: "true" } : {}),
   };
 }
 

@@ -166,8 +166,9 @@ Run `npm run check:worker-capacity` after editing worker capacity and
 backpressure guidance so deployment docs stay aligned with the scale-up and
 release-decision contract.
 Keep run control `off` until the durable claim table is applied. Then set
-`REVIEWBOT_RUN_CONTROL_LEDGER_ENABLED=true` and move to `enforce` with
-conservative repo, PR, and requestor concurrency caps.
+`REVIEWBOT_RUN_CONTROL_LEDGER_ENABLED=true` for the App and as a repository
+variable for the workers, and move to `enforce` with conservative repo, PR, and
+requestor concurrency caps.
 
 Run a no-network configuration preflight before starting the server:
 
@@ -246,7 +247,9 @@ REVIEWBOT_RESPONSIVENESS_ARTIFACTS_VIEWER_PATH_PREFIX
 
 If `REVIEWBOT_RESPONSIVENESS_ARTIFACTS_AWS_ROLE_ARN` is blank, the
 responsiveness workflow reuses `REVIEW_USAGE_AWS_ROLE_ARN`. The role needs
-`s3:PutObject` for the configured prefix. The production App server role needs
+`s3:PutObject` for the configured prefix. If the App uses run control, it also
+needs the Data API access of the run-control ledger, because a claimed review
+stops when its worker cannot read the claim. The production App server role needs
 `s3:GetObject` for the same prefix so `/artifacts/responsiveness/...` can
 redirect humans and model providers to short-lived presigned screenshot URLs.
 
@@ -272,8 +275,9 @@ remain linked from S3 for humans; the provider request uses resized JPEG copies
 bounded by `REVIEWBOT_RESPONSIVENESS_AI_MAX_IMAGE_DIMENSION` so many-image
 requests do not exceed Anthropic image limits.
 
-Required repository variables when durable run-control claims should be closed
-by the worker:
+Required repository variables when the App uses run control in `warn` or
+`enforce` mode. Without them the worker cannot take the run claim, and claimed
+reviews do not start:
 
 ```text
 REVIEWBOT_RUN_CONTROL_LEDGER_ENABLED=true
@@ -438,8 +442,8 @@ or GitHub App private keys.
   [worker-capacity.md](worker-capacity.md), or release notes explicitly defer
   live scaling beyond command-only dogfood.
 - Job ledger rows record budget decisions and dispatch outcomes when enabled.
-- `github_actions` mode passes `installation_id` and `run_key` into the
-  workflow.
+- `github_actions` mode passes `installation_id`, `run_key` and, for a claimed
+  job, `claim_required` into the workflow.
 - Workers mark run-control claims `running`, then `completed` or `failed`.
 - Worker mints a short-lived installation token without logging it.
 - Target checkout uses the installation token.

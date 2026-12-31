@@ -471,14 +471,18 @@ function webhookResultReason(result = {}) {
   if (body.runControl?.allowed === false && body.runControl.reason) {
     return body.runControl.reason;
   }
+  // Warn mode allows the batch as a whole, but may still hold back a retry.
+  const held = (body.deniedJobs || []).find((job) => job?.runControl?.code);
+  if (held) {
+    return `Run control held back ${held.reviewKind}: ${held.runControl.code}`;
+  }
   if (body.event?.reason) {
     return body.event.reason;
   }
   if (body.runControl?.reason) {
     return body.runControl.reason;
   }
-  const denied = (body.deniedJobs || []).find((job) => job?.runControl?.code);
-  return denied?.runControl?.code || body.queue?.reason || "";
+  return body.queue?.reason || "";
 }
 
 function unretriedDispatchReason(result = {}) {

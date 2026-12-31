@@ -31,6 +31,7 @@ const expectedDispatchFields = [
   "model",
   "lane",
   "requestor",
+  "claim_required",
 ];
 const expectedLocalEnvKeys = [
   "GH_REPO",
@@ -67,6 +68,8 @@ function checkWorkerAdapterContract(options = {}) {
   checkJobContracts(findings);
   checkAdapterBehavior(findings);
   checkWorkflowTemplate(options.workflowText, findings);
+  checkClaimRequiredWiring(findings);
+  checkDatabaseTestLogin(findings);
   checkDocs(options.docTexts || {}, findings);
 
   if (findings.length) {
@@ -172,7 +175,11 @@ function checkJobContracts(findings) {
   if (env.PR_HEAD_REPO !== job.headRepoFullName) {
     findings.push(`jobEnv PR_HEAD_REPO must use the job head repo, got ${env.PR_HEAD_REPO}.`);
   }
-  const fields = workerAdapter.githubWorkflowFields(job);
+  const fields = workerAdapter.githubWorkflowFields({ ...job, runControl: { status: "allowed" } });
+  const unclaimedFields = Object.keys(workerAdapter.githubWorkflowFields(job));
+  if (!arraysEqual(unclaimedFields, expectedDispatchFields.filter((field) => field !== "claim_required"))) {
+    findings.push(`a dispatch without a run claim must not send claim_required, got ${JSON.stringify(unclaimedFields)}.`);
+  }
   if (!arraysEqual(Object.keys(fields), expectedDispatchFields)) {
     findings.push(`github workflow fields must be ${JSON.stringify(expectedDispatchFields)}, got ${JSON.stringify(Object.keys(fields))}.`);
   }
@@ -272,6 +279,62 @@ function checkAdapterBehavior(findings) {
   }
 }
 
+// Without this wiring a worker would start a claimed job without its claim, or renew the claim with
+// another expiry than the App. Each value must be on the step that uses it.
+function checkClaimRequiredWiring(findings) {
+  const ttlName = "REVIEWBOT_RUN_CONTROL_LEDGER_CLAIM_TTL_SECONDS";
+  const ttl = [ttlName, `\${{ vars.${ttlName} || '3600' }}`];
+  const claimRequired = "${{ inputs.claim_required }}";
+  const reviewJob = [
+    ['claimRequired: process.env.CLAIM_REQUIRED === "true"', ["CLAIM_REQUIRED", claimRequired]],
+    ["worker:job", ttl],
+  ];
+  const wiring = {
+    "templates/review-job-workflow.yml": reviewJob,
+    ".github/workflows/review-job.yml": reviewJob,
+    ".github/workflows/self-review.yml": [["worker:job", ttl]],
+    ".github/workflows/responsiveness-review.yml": [
+      ["responsiveness-review.cjs", ["REVIEWBOT_CLAIM_REQUIRED", claimRequired]],
+      ["responsiveness-review.cjs", ttl],
+    ],
+  };
+  const stepsOf = (workflow) => Object.values(workflow.jobs).flatMap((job) => job.steps || []);
+  for (const [file, steps] of Object.entries(wiring)) {
+    const workflow = YAML.parse(readText(file));
+    if (!file.includes("self-review") && !workflow.on?.workflow_dispatch?.inputs?.claim_required) {
+      findings.push(`${file} must accept workflow input claim_required.`);
+    }
+    for (const [command, [name, value]] of steps) {
+      const users = stepsOf(workflow).filter((step) => step.run?.includes(command));
+      if (!users.length || users.some((step) => step.env?.[name] !== value)) {
+        findings.push(`${file} must set ${name} to ${value} on the step that runs ${command}.`);
+      }
+    }
+  }
+  // A run that is replaced while it waits must not post a review without results.
+  const responsiveness = YAML.parse(readText(".github/workflows/responsiveness-review.yml"));
+  if (responsiveness.concurrency?.group !== "reviewbot-worker-${{ inputs.run_key }}") {
+    findings.push("responsiveness-review.yml must set its concurrency group on the whole workflow.");
+  }
+}
+
+// The database tests must run in CI, with a login that can only use its own disposable database.
+function checkDatabaseTestLogin(findings) {
+  const ci = YAML.parse(readText(".github/workflows/ci.yml"));
+  const steps = ci.jobs.check.steps;
+  const required = "node scripts/run-control-database-test.cjs --required";
+  if (!steps.some((step) => step.run === required && step.env?.REVIEWBOT_TEST_DATABASE_URL)) {
+    findings.push(`ci.yml must run: ${required}`);
+  }
+  if (!steps.some((step) => /\bnosuperuser nocreatedb nocreaterole\b/.test(step.run))) {
+    findings.push("ci.yml must create a restricted database role.");
+  }
+  const withUrl = steps.filter((step) => JSON.stringify(step).includes("REVIEWBOT_TEST_DATABASE_URL"));
+  if (withUrl.length !== 1 || JSON.stringify([ci.env, ci.jobs.check.env]).includes("DATABASE_URL")) {
+    findings.push("ci.yml must give the database settings only to the database tests.");
+  }
+}
+
 function checkWorkflowTemplate(workflowText, findings) {
   const text = workflowText || readText("templates/review-job-workflow.yml");
   const workflow = YAML.parse(text);
@@ -280,7 +343,7 @@ function checkWorkflowTemplate(workflowText, findings) {
   if (!arraysEqual(inputNames, expectedDispatchFields)) {
     findings.push(`review-job workflow inputs must be ${JSON.stringify(expectedDispatchFields)}, got ${JSON.stringify(inputNames)}.`);
   }
-  for (const field of expectedDispatchFields.filter((field) => !["base_sha", "head_ref", "requestor"].includes(field))) {
+  for (const field of expectedDispatchFields.filter((field) => !["base_sha", "head_ref", "requestor", "claim_required"].includes(field))) {
     if (inputs[field]?.required !== true) {
       findings.push(`review-job workflow input ${field} must be required.`);
     }
@@ -290,6 +353,9 @@ function checkWorkflowTemplate(workflowText, findings) {
   }
   if (inputs.head_ref?.required !== false) {
     findings.push("review-job workflow input head_ref must remain optional.");
+  }
+  if (inputs.claim_required?.required !== false) {
+    findings.push("review-job workflow input claim_required must remain optional.");
   }
   if (inputs.requestor?.required !== false) {
     findings.push("review-job workflow input requestor must remain optional.");
